@@ -1,0 +1,12 @@
+create role anon; create role authenticated;
+create schema auth; create schema storage;
+create table auth.users(id uuid primary key);
+create table auth.mfa_factors(user_id uuid, status text);
+create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('req.jwt',true),''),'{}')::jsonb $$;
+create function auth.uid() returns uuid language sql stable as $$ select (auth.jwt()->>'sub')::uuid $$;
+create table storage.buckets(id text primary key,name text,public bool,file_size_limit bigint,allowed_mime_types text[]);
+create table storage.objects(bucket_id text,name text);
+alter table storage.objects enable row level security;
+create function storage.foldername(n text) returns text[] language sql immutable as $$ select (string_to_array(n,'/'))[1:array_length(string_to_array(n,'/'),1)-1] $$;
+grant usage on schema auth, storage, public to authenticated, anon;
+grant select,insert,delete on storage.objects to authenticated;
