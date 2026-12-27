@@ -37,5 +37,5 @@ Authentication > URL Configuration: ضع رابط موقعك في Site URL و Re
 
 ## البناء والنشر عبر GitHub
 كل رفع إلى `main` يفحص الكود وقاعدة البيانات ويجهّز ملف `qfy-web` (تبويب Actions).
-للنشر على GitHub Pages: Settings > Pages > Source = GitHub Actions، ثم أضف متغيراً `ENABLE_PAGES` بقيمة `true` في Settings > Secrets and variables > Actions > Variables.
+للنشر على GitHub Pages: Settings > Pages > Source = GitHub Actions. يعمل النشر تلقائياً عندما يكون المستودع عاماً.
 Pages للمستودعات الخاصة يحتاج خطة مدفوعة.
