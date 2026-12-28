@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data.dart';
 import 'auth.dart';
+import 'call.dart';
 import 'home.dart';
 import 'session.dart';
 
@@ -34,6 +35,7 @@ class QfyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'QFY',
+        navigatorKey: appNavigator,
         debugShowCheckedModeBanner: false,
         locale: const Locale('ar'),
         supportedLocales: const [Locale('ar')],
@@ -69,7 +71,10 @@ class _GateState extends State<Gate> {
 
   Future<void> refresh() async {
     final user = sb.auth.currentUser;
-    if (shownFor != user?.id) clearCaches();
+    if (shownFor != user?.id) {
+      clearCaches();
+      calls.listen(user?.id);
+    }
     shownFor = user?.id;
     Widget next;
     try {

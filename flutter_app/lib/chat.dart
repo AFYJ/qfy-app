@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'call.dart';
 import 'data.dart';
 import 'media.dart';
 import 'social.dart';
+import 'voice.dart';
 import 'widgets.dart';
 
 /// يستدعي reload عند أي تغيير في صفوف تخصني
@@ -170,7 +172,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final text = TextEditingController();
   List<Json>? messages;
   Json? replyTo;
-  bool sending = false;
+  bool sending = false, recording = false;
   late final List<RealtimeChannel> channels;
 
   String get peerId => widget.peer['id'] as String;
@@ -188,6 +190,7 @@ class _ChatScreenState extends State<ChatScreen> {
       sb.removeChannel(c);
     }
     text.dispose();
+    if (recording) stopVoice();
     super.dispose();
   }
 
@@ -233,6 +236,23 @@ class _ChatScreenState extends State<ChatScreen> {
     if (body.isEmpty || sending) return;
     text.clear();
     if (!await send(body: body) && mounted) text.text = body;
+  }
+
+  Future<void> record() async {
+    final ok = await startVoice();
+    if (!mounted) return;
+    if (ok) {
+      setState(() => recording = true);
+    } else {
+      toast(context, 'اسمح باستخدام المايك ثم اضغط مرة أخرى');
+    }
+  }
+
+  Future<void> finishRecording(bool keep) async {
+    setState(() => recording = false);
+    final path = await stopVoice();
+    if (!keep || path == null || !mounted) return;
+    await send(kind: 'audio', file: File(path));
   }
 
   Future<void> attach() async {
@@ -351,7 +371,8 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       );
     }
-    if (kind == 'image' || kind == 'video' || kind == 'audio' || kind == 'post') {
+    if (kind == 'audio') return VoiceMessage(m['media_path'] as String, color: color);
+    if (kind == 'image' || kind == 'video' || kind == 'post') {
       final opened = once && m['opened_at'] != null;
       return InkWell(
         onTap: () => kind == 'post' ? (m['post_id'] == null ? null : openShared(m['post_id'] as String)) : openMedia(m),
@@ -403,8 +424,16 @@ class _ChatScreenState extends State<ChatScreen> {
         titleSpacing: 0,
         title: InkWell(
           onTap: () => openProfile(context, peerId),
-          child: Row(children: [Avatar(widget.peer, size: 34), const SizedBox(width: 10), Text(widget.peer['username'] as String, style: const TextStyle(fontSize: 17))]),
+          child: Row(children: [
+            Avatar(widget.peer, size: 34),
+            const SizedBox(width: 10),
+            Flexible(child: Text(widget.peer['username'] as String, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17))),
+          ]),
         ),
+        actions: [
+          IconButton(tooltip: 'مكالمة صوتية', onPressed: () => calls.start(widget.peer, video: false), icon: const Icon(Icons.call_outlined)),
+          IconButton(tooltip: 'مكالمة فيديو', onPressed: () => calls.start(widget.peer, video: true), icon: const Icon(Icons.videocam_outlined)),
+        ],
       ),
       body: SafeArea(
         child: Column(children: [
@@ -432,7 +461,14 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
-            child: Row(children: [
+            child: recording
+                ? Row(children: [
+                    IconButton(onPressed: () => finishRecording(false), icon: const Icon(Icons.delete_outline)),
+                    const Icon(Icons.mic, color: Colors.red),
+                    const Expanded(child: Padding(padding: EdgeInsets.all(12), child: Text('جارٍ التسجيل… (حتى 3 دقائق)'))),
+                    IconButton.filled(onPressed: () => finishRecording(true), icon: const Icon(Icons.send_rounded)),
+                  ])
+                : Row(children: [
               IconButton(onPressed: sending ? null : attach, icon: const Icon(Icons.add_photo_alternate_outlined)),
               IconButton(onPressed: sending ? null : stickers, icon: const Icon(Icons.emoji_emotions_outlined)),
               Expanded(
@@ -452,7 +488,12 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
               ),
-              IconButton(onPressed: sendText, icon: const Icon(Icons.send_rounded, color: Color(0xFF0A5BFF))),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: text,
+                builder: (_, value, __) => value.text.trim().isEmpty
+                    ? IconButton(tooltip: 'رسالة صوتية', onPressed: sending ? null : record, icon: const Icon(Icons.mic_none, color: Color(0xFF0A5BFF)))
+                    : IconButton(onPressed: sendText, icon: const Icon(Icons.send_rounded, color: Color(0xFF0A5BFF))),
+              ),
             ]),
           ),
         ]),

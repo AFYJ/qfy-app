@@ -4,7 +4,7 @@ root = pathlib.Path('android/app')
 m = root / 'src/main/AndroidManifest.xml'
 s = m.read_text()
 s = s.replace('android:label="qfy"', 'android:label="QFY"')
-s = s.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
+s = s.replace('<application', ''.join(f'<uses-permission android:name="android.permission.{p}"/>\n    ' for p in ['INTERNET', 'RECORD_AUDIO', 'CAMERA', 'MODIFY_AUDIO_SETTINGS', 'ACCESS_NETWORK_STATE']) + '<uses-feature android:name="android.hardware.camera" android:required="false"/>\n    <application', 1)
 s = s.replace('</activity>', '''    <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
@@ -53,8 +53,12 @@ main = next(pathlib.Path('android/app/src/main/kotlin').rglob('MainActivity.kt')
 package = main.read_text().splitlines()[0]
 main.write_text(package + '''
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.media.MediaRecorder
+import java.io.File
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -63,9 +67,52 @@ import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private val pool = Executors.newFixedThreadPool(2)
+    private var recorder: MediaRecorder? = null
+    private var recording: File? = null
+
+    private fun stopRecording(): String? {
+        val current = recorder ?: return null
+        recorder = null
+        return try {
+            current.stop()
+            recording?.path
+        } catch (e: Exception) {
+            null
+        } finally {
+            current.release()
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qfy/recorder").setMethodCallHandler { call, result ->
+            if (call.method == "stop") {
+                result.success(stopRecording())
+            } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7)
+                result.success(false)
+            } else {
+                stopRecording()
+                try {
+                    val file = File.createTempFile("voice", ".m4a", cacheDir)
+                    val next = MediaRecorder()
+                    next.setAudioSource(MediaRecorder.AudioSource.MIC)
+                    next.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    next.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    next.setAudioEncodingBitRate(64000)
+                    next.setAudioSamplingRate(44100)
+                    next.setMaxDuration(180000)
+                    next.setOutputFile(file.path)
+                    next.prepare()
+                    next.start()
+                    recorder = next
+                    recording = file
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.success(false)
+                }
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qfy/thumb").setMethodCallHandler { call, result ->
             val url = call.arguments as String
             pool.execute {
@@ -90,3 +137,5 @@ class MainActivity : FlutterActivity() {
     }
 }
 ''')
+
+pathlib.Path('android/app/proguard-rules.pro').write_text('-keep class org.webrtc.** { *; }\n-keep class com.cloudwebrtc.** { *; }\n')

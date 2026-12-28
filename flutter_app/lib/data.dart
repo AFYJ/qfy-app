@@ -41,8 +41,9 @@ Future<void> sendMessage(String to,
   var path = '';
   if (file != null) {
     final video = kind == 'video';
-    path = '$myId/${newId()}.${video ? 'mp4' : 'jpg'}';
-    await sb.storage.from('chat').upload(path, file, fileOptions: FileOptions(contentType: video ? 'video/mp4' : 'image/jpeg'));
+    final audio = kind == 'audio';
+    path = '$myId/${newId()}.${video ? 'mp4' : (audio ? 'm4a' : 'jpg')}';
+    await sb.storage.from('chat').upload(path, file, fileOptions: FileOptions(contentType: video ? 'video/mp4' : (audio ? 'audio/mp4' : 'image/jpeg')));
   }
   await sb.from('messages').insert({
     'sender': myId,
