@@ -86,12 +86,14 @@ List<String> tagsOf(String text) => {
       for (final m in RegExp(r'#([\p{L}\p{N}_]+)', unicode: true).allMatches(text)) m.group(1)!.toLowerCase()
     }.take(30).toList();
 
-Future<void> publish({required File file, required bool video, required String kind, required String caption}) async {
+Future<void> publish(
+    {required File file, required bool video, required String kind, required String caption, List<Json> overlays = const [], Json frame = const {}}) async {
   final id = newId();
-  final ext = video ? 'mp4' : 'jpg';
+  final png = file.path.endsWith('.png');
+  final ext = video ? 'mp4' : (png ? 'png' : 'jpg');
   final path = '$myId/$id.$ext';
   await sb.storage.from('media').upload(path, file,
-      fileOptions: FileOptions(contentType: video ? 'video/mp4' : 'image/jpeg', cacheControl: '31536000'));
+      fileOptions: FileOptions(contentType: video ? 'video/mp4' : (png ? 'image/png' : 'image/jpeg'), cacheControl: '31536000'));
   try {
     await sb.from('posts').insert({
       'id': id,
@@ -101,6 +103,8 @@ Future<void> publish({required File file, required bool video, required String k
       'media_type': video ? 'video' : 'image',
       'caption': caption,
       'tags': tagsOf(caption),
+      'overlays': overlays,
+      'frame': frame,
     });
   } catch (_) {
     await sb.storage.from('media').remove([path]);
@@ -131,4 +135,24 @@ Future<bool> attempt(BuildContext context, Future<void> Function() action) async
     if (context.mounted) toast(context, errorText(e));
     return false;
   }
+}
+
+/// القصص الفعالة حسب صاحبها، لإظهار الحلقة الحمراء في كل مكان
+final activeStories = ValueNotifier<Map<String, List<Json>>>({});
+
+Future<void> refreshStories(List<String> ids) async {
+  if (ids.isEmpty) return;
+  final since = DateTime.now().toUtc().subtract(const Duration(hours: 24)).toIso8601String();
+  final rows = await sb.from('posts').select(postColumns).inFilter('author', ids).eq('kind', 'story').gt('created_at', since).order('created_at', ascending: true);
+  final next = {...activeStories.value}..removeWhere((k, _) => ids.contains(k));
+  for (final s in rows) {
+    next.putIfAbsent(s['author'] as String, () => []).add(s);
+  }
+  activeStories.value = next;
+}
+
+void clearCaches() {
+  activeStories.value = {};
+  _links.clear();
+  _thumbs.clear();
 }

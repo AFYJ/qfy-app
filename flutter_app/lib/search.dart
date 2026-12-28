@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'data.dart';
 import 'profile.dart';
+import 'social.dart';
 import 'widgets.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -64,8 +65,9 @@ class _SearchScreenState extends State<SearchScreen> {
           onRefresh: () => search(query),
           child: CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
             SliverList.list(children: [
+              if (query.isEmpty) const Suggestions(),
               for (final u in people)
-                ListTile(leading: Avatar(u), title: Text(u['username'] as String), subtitle: Text(u['name'] as String), onTap: () => openProfile(context, u['id'] as String)),
+                ListTile(leading: Avatar(u), title: Text(u['username'] as String), subtitle: Text(u['name'] as String), trailing: FollowButton(u, key: ValueKey(u['id'])), onTap: () => openProfile(context, u['id'] as String)),
             ]),
             PostGrid(posts),
           ]),

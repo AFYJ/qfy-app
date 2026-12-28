@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data.dart';
 import 'media.dart';
+import 'social.dart';
 import 'widgets.dart';
 
 /// يستدعي reload عند أي تغيير في صفوف تخصني
@@ -36,7 +37,8 @@ class Inbox extends StatefulWidget {
 }
 
 class _InboxState extends State<Inbox> {
-  List<({Json peer, Json last, int unread, bool pinned})>? chats;
+  List<({Json peer, Json last, int unread, bool pinned, bool archived})>? chats;
+  bool archived = false;
   late final List<RealtimeChannel> channels;
 
   @override
@@ -75,7 +77,7 @@ class _InboxState extends State<Inbox> {
       final people = last.isEmpty ? <Json>[] : await sb.from('profiles').select().inFilter('id', last.keys.toList());
       final list = [
         for (final p in people)
-          (peer: p, last: last[p['id']]!, unread: unread[p['id']] ?? 0, pinned: pref[p['id']]?['pinned'] == true),
+          (peer: p, last: last[p['id']]!, unread: unread[p['id']] ?? 0, pinned: pref[p['id']]?['pinned'] == true, archived: pref[p['id']]?['archived'] == true),
       ]..sort((a, b) => a.pinned != b.pinned
           ? (a.pinned ? -1 : 1)
           : (b.last['created_at'] as String).compareTo(a.last['created_at'] as String));
@@ -102,13 +104,14 @@ class _InboxState extends State<Inbox> {
     if (peer != null && mounted) openChat(context, peer);
   }
 
-  Future<void> options(Json peer, bool pinned) async {
+  Future<void> options(Json peer, bool pinned, bool isArchived) async {
     final choice = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(leading: const Icon(Icons.push_pin_outlined), title: Text(pinned ? 'إلغاء التثبيت' : 'تثبيت'), onTap: () => Navigator.pop(context, 'pin')),
+          ListTile(leading: const Icon(Icons.archive_outlined), title: Text(isArchived ? 'إلغاء الأرشفة' : 'أرشفة'), onTap: () => Navigator.pop(context, 'archive')),
           ListTile(leading: const Icon(Icons.delete_outline), title: const Text('مسح المحادثة من عندي'), onTap: () => Navigator.pop(context, 'clear')),
         ]),
       ),
@@ -117,22 +120,27 @@ class _InboxState extends State<Inbox> {
     await attempt(context, () => sb.from('chat_prefs').upsert({
           'user_id': myId,
           'other_id': peer['id'],
-          if (choice == 'pin') 'pinned': !pinned else 'cleared_at': DateTime.now().toUtc().toIso8601String(),
+          if (choice == 'pin') 'pinned': !pinned,
+          if (choice == 'archive') 'archived': !isArchived,
+          if (choice == 'clear') 'cleared_at': DateTime.now().toUtc().toIso8601String(),
         }, onConflict: 'user_id,other_id'));
     await load();
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('الرسائل')),
+        appBar: AppBar(title: Text(archived ? 'المؤرشفة' : 'الرسائل'), actions: [
+          IconButton(onPressed: () => setState(() => archived = !archived), icon: Icon(archived ? Icons.inbox : Icons.archive_outlined)),
+        ]),
         floatingActionButton: FloatingActionButton(onPressed: start, child: const Icon(Icons.edit_outlined)),
         body: chats == null
             ? const Center(child: CircularProgressIndicator())
             : RefreshIndicator(
                 onRefresh: load,
                 child: ListView(physics: const AlwaysScrollableScrollPhysics(), children: [
-                  if (chats!.isEmpty) const Padding(padding: EdgeInsets.all(48), child: Text('لا توجد رسائل بعد', textAlign: TextAlign.center)),
-                  for (final c in chats!)
+                  if (!archived) const Notes(),
+                  if (!chats!.any((c) => c.archived == archived)) const Padding(padding: EdgeInsets.all(48), child: Text('لا توجد رسائل بعد', textAlign: TextAlign.center)),
+                  for (final c in chats!.where((c) => c.archived == archived))
                     ListTile(
                       leading: Avatar(c.peer, size: 52),
                       title: Text(c.peer['username'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -143,7 +151,7 @@ class _InboxState extends State<Inbox> {
                         await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatScreen(c.peer)));
                         await load();
                       },
-                      onLongPress: () => options(c.peer, c.pinned),
+                      onLongPress: () => options(c.peer, c.pinned, c.archived),
                     ),
                 ]),
               ),

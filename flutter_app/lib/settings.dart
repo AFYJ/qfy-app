@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data.dart';
+import 'session.dart';
+import 'social.dart';
 import 'widgets.dart';
 
 Future<bool> confirm(BuildContext context, String message, String action) async =>
@@ -70,7 +72,7 @@ class _EditProfileState extends State<EditProfile> {
         appBar: AppBar(title: const Text('تعديل الملف الشخصي'), actions: [TextButton(onPressed: busy ? null : save, child: const Text('حفظ'))]),
         body: ListView(padding: const EdgeInsets.all(16), children: [
           if (busy) const LinearProgressIndicator(),
-          Center(child: GestureDetector(onTap: avatar, child: Avatar(p, size: 96))),
+          Center(child: GestureDetector(onTap: avatar, child: Avatar(p, size: 96, story: false))),
           TextButton(onPressed: busy ? null : avatar, child: const Text('تغيير الصورة')),
           TextField(controller: name, maxLength: 50, decoration: const InputDecoration(labelText: 'الاسم')),
           TextField(controller: username, maxLength: 20, textDirection: TextDirection.ltr, decoration: const InputDecoration(labelText: 'اسم المستخدم')),
@@ -90,6 +92,15 @@ class Settings extends StatefulWidget {
 
 class _SettingsState extends State<Settings> {
   late final Json p = {...widget.profile};
+  bool admin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    sb.from('admins').select().eq('user_id', myId).maybeSingle().then((r) {
+      if (mounted) setState(() => admin = r != null);
+    }).catchError((Object _) {});
+  }
 
   Future<void> update(Json patch) async {
     final ok = await attempt(context, () => sb.from('profiles').update(patch).eq('id', myId));
@@ -121,7 +132,9 @@ class _SettingsState extends State<Settings> {
     await attempt(context, () async {
       final media = await sb.from('posts').select('media_path').eq('author', myId);
       if (media.isNotEmpty) await sb.storage.from('media').remove([for (final m in media) m['media_path'] as String]);
+      final id = myId;
       await sb.rpc<void>('delete_account');
+      await forget(id);
       await sb.auth.signOut(scope: SignOutScope.local);
     });
   }
@@ -153,11 +166,17 @@ class _SettingsState extends State<Settings> {
               title: const Text('تسجيل الخروج من كل الأجهزة'),
               onTap: () async {
                 if (await confirm(context, 'سيُطلب تسجيل الدخول من جديد على كل الأجهزة.', 'خروج') && context.mounted) {
-                  await attempt(context, () => sb.auth.signOut(scope: SignOutScope.global));
+                  await forget(myId);
+                  if (context.mounted) await attempt(context, () => sb.auth.signOut(scope: SignOutScope.global));
                 }
               }),
+          if (admin) ListTile(leading: const Icon(Icons.shield_outlined), title: const Text('لوحة الإشراف'), onTap: () => push(context, const Moderation())),
           header('الحساب'),
-          ListTile(leading: const Icon(Icons.logout), title: const Text('تسجيل الخروج'), onTap: () => sb.auth.signOut(scope: SignOutScope.local)),
+          ListTile(leading: const Icon(Icons.switch_account_outlined), title: const Text('تبديل الحساب'), onTap: () => showAccounts(context)),
+          ListTile(leading: const Icon(Icons.logout), title: const Text('تسجيل الخروج'), onTap: () async {
+                await forget(myId);
+                await sb.auth.signOut(scope: SignOutScope.local);
+              }),
           ListTile(leading: const Icon(Icons.delete_forever, color: Colors.red), title: const Text('حذف الحساب نهائياً'), onTap: remove),
         ]),
       );

@@ -168,8 +168,8 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
         child: ColoredBox(
           color: Colors.black,
           child: Stack(alignment: Alignment.center, fit: StackFit.expand, children: [
-            if (ready)
-              FittedBox(fit: widget.fit, clipBehavior: Clip.hardEdge, child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c))),
+            if (ready) Framed(widget.post['frame'], fit: widget.fit, size: c.value.size, child: VideoPlayer(c)),
+            if (ready) Overlays(widget.post['overlays']),
             if (!ready) const Center(child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
             if (paused) const Center(child: Icon(Icons.play_arrow_rounded, color: Colors.white70, size: 72)),
             if (ready)
@@ -198,5 +198,76 @@ class PostThumb extends StatelessWidget {
       ),
       const Positioned(top: 6, left: 6, child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 22, shadows: [Shadow(blurRadius: 6)])),
     ]);
+  }
+}
+
+double _num(Object? v, double fallback) => v is num ? v.toDouble() : fallback;
+
+/// التكبير والتحريك كما اختارهما الناشر
+class Framed extends StatelessWidget {
+  const Framed(this.frame, {super.key, required this.fit, required this.size, required this.child});
+  final Object? frame;
+  final BoxFit fit;
+  final Size size;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final f = frame is Map ? frame as Map : const {};
+    final align = Alignment((-_num(f['x'], 0) / 100).clamp(-1.0, 1.0), (-_num(f['y'], 0) / 100).clamp(-1.0, 1.0));
+    final chosen = f['fit'] == 'contain' ? BoxFit.contain : (f['fit'] == 'cover' ? BoxFit.cover : fit);
+    return ClipRect(
+      child: Transform.scale(
+        scale: _num(f['z'], 1).clamp(1.0, 3.0),
+        alignment: align,
+        child: FittedBox(fit: chosen, alignment: align, clipBehavior: Clip.hardEdge, child: SizedBox(width: size.width, height: size.height, child: child)),
+      ),
+    );
+  }
+}
+
+Color colorOf(Object? hex) {
+  final v = hex is String && hex.length == 7 ? int.tryParse(hex.substring(1), radix: 16) : null;
+  return v == null ? Colors.white : Color(0xFF000000 | v);
+}
+
+/// الكتابة والملصقات. الموضع والحجم نسبة من عرض الإطار
+class Overlays extends StatelessWidget {
+  const Overlays(this.items, {super.key, this.selected, this.onSelect, this.onMove});
+  final Object? items;
+  final int? selected;
+  final ValueChanged<int>? onSelect;
+  final void Function(int index, double dx, double dy)? onMove;
+
+  @override
+  Widget build(BuildContext context) {
+    final list = items is List ? items as List : const [];
+    return LayoutBuilder(
+      builder: (_, box) => Stack(children: [
+        for (var i = 0; i < list.length && i < 15; i++)
+          if (list[i] is Map)
+            Positioned(
+              left: _num(list[i]['x'], .5).clamp(0.0, 1.0) * box.maxWidth,
+              top: _num(list[i]['y'], .5).clamp(0.0, 1.0) * box.maxHeight,
+              child: FractionalTranslation(
+                translation: const Offset(-.5, -.5),
+                child: GestureDetector(
+                  onTap: onSelect == null ? null : () => onSelect!(i),
+                  onPanUpdate: onMove == null ? null : (d) => onMove!(i, d.delta.dx / box.maxWidth, d.delta.dy / box.maxHeight),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(border: selected == i ? Border.all(color: const Color(0xFF35C8FF), width: 1.5) : null),
+                    child: Text('${list[i]['v']}',
+                        softWrap: false,
+                        style: TextStyle(
+                            color: colorOf(list[i]['c']),
+                            fontSize: _num(list[i]['s'], .08).clamp(.03, .6) * box.maxWidth,
+                            fontWeight: FontWeight.w700,
+                            shadows: const [Shadow(blurRadius: 6, color: Colors.black54)])),
+                  ),
+                ),
+              ),
+            ),
+      ]),
+    );
   }
 }

@@ -3,21 +3,25 @@ import 'package:flutter/material.dart';
 import 'data.dart';
 import 'media.dart';
 import 'chat.dart';
+import 'home.dart';
 import 'profile.dart';
 
+void openStory(BuildContext context, List<Json> stories) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => StoryViewer(stories)));
+
+/// صورة الحساب: حلقة حمراء عند وجود قصة، والضغط عليها يفتح القصة
 class Avatar extends StatelessWidget {
-  const Avatar(this.profile, {super.key, this.size = 40, this.ring = false});
+  const Avatar(this.profile, {super.key, this.size = 40, this.story = true});
   final Json profile;
   final double size;
-  final bool ring;
+  final bool story;
 
   @override
   Widget build(BuildContext context) {
     final path = (profile['avatar'] ?? '') as String;
-    final letter = ((profile['username'] ?? '?') as String).characters.first.toUpperCase();
-    final radius = BorderRadius.circular(size * .36);
+    final letter = ((profile['username'] ?? '?') as String).characters.firstOrNull?.toUpperCase() ?? '?';
     final image = ClipRRect(
-      borderRadius: radius,
+      borderRadius: BorderRadius.circular(size * .36),
       child: Container(
         width: size,
         height: size,
@@ -28,14 +32,24 @@ class Avatar extends StatelessWidget {
             : CachedNetworkImage(imageUrl: avatarUrl(path), width: size, height: size, fit: BoxFit.cover),
       ),
     );
-    if (!ring) return image;
-    return Container(
-      padding: const EdgeInsets.all(2.5),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular((size + 5) * .38),
-        gradient: const LinearGradient(colors: [Color(0xFFFF2D55), Color(0xFFFF5E3A)]),
-      ),
-      child: image,
+    if (!story) return image;
+    return ValueListenableBuilder<Map<String, List<Json>>>(
+      valueListenable: activeStories,
+      builder: (context, all, _) {
+        final list = all[profile['id']];
+        if (list == null) return image;
+        return GestureDetector(
+          onTap: () => openStory(context, list),
+          child: Container(
+            padding: const EdgeInsets.all(2.5),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular((size + 5) * .38),
+              gradient: const LinearGradient(colors: [Color(0xFFFF2D55), Color(0xFFFF5E3A)]),
+            ),
+            child: image,
+          ),
+        );
+      },
     );
   }
 }
@@ -100,6 +114,12 @@ List<PopupMenuEntry<String>> postMenu(Json p) => [
         const PopupMenuItem(value: 'report', child: Text('إبلاغ')),
     ];
 
+double? frameRatio(Json post) {
+  final f = post['frame'];
+  final r = f is Map ? f['r'] : null;
+  return r is num && r > 0 ? r.toDouble().clamp(.8, 1.91) : null;
+}
+
 class PostCard extends StatefulWidget {
   const PostCard(this.post, {super.key, required this.onChanged});
   final Json post;
@@ -112,7 +132,7 @@ class PostCard extends StatefulWidget {
 class _PostCardState extends State<PostCard> with Likes<PostCard> {
   @override
   Json get post => widget.post;
-  double ratio = 4 / 5;
+  late double ratio = frameRatio(widget.post) ?? 4 / 5;
 
   @override
   Widget build(BuildContext context) {
@@ -137,7 +157,7 @@ class _PostCardState extends State<PostCard> with Likes<PostCard> {
           aspectRatio: ratio,
           child: Stack(fit: StackFit.expand, children: [
             Media(p, key: ValueKey(p['id']), onRatio: (r) {
-              final next = r.clamp(.8, 1.91).toDouble();
+              final next = (frameRatio(p) ?? r).clamp(.8, 1.91).toDouble();
               if (mounted && (next - ratio).abs() > .01) setState(() => ratio = next);
             }),
             if (video) const Positioned(left: 8, bottom: 14, child: MuteButton()),

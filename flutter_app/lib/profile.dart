@@ -4,6 +4,7 @@ import 'chat.dart';
 import 'data.dart';
 import 'media.dart';
 import 'settings.dart';
+import 'social.dart';
 import 'widgets.dart';
 
 class PostGrid extends StatelessWidget {
@@ -67,6 +68,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> load() async {
     try {
       final id = widget.userId;
+      refreshStories([id]).catchError((Object _) {});
       final r = await Future.wait<dynamic>([
         sb.from('profiles').select().eq('id', id).single(),
         sb.from('posts').select(postColumns).eq('author', id).inFilter('kind', ['post', 'reel']).eq('archived', false).order('created_at', ascending: false),
@@ -139,7 +141,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final locked = !mine && p['is_private'] == true && state != 'active';
     return Scaffold(
       appBar: AppBar(
-        title: Text(p['username'] as String),
+        title: mine
+            ? InkWell(
+                onTap: () => showAccounts(context),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [Text(p['username'] as String), const Icon(Icons.keyboard_arrow_down)]),
+              )
+            : Text(p['username'] as String),
         actions: [
           if (mine)
             IconButton(tooltip: 'الإعدادات', icon: const Icon(Icons.menu), onPressed: () => open(Settings(p)))

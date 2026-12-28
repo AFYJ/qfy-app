@@ -6,9 +6,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'activity.dart';
 import 'chat.dart';
 import 'data.dart';
+import 'editor.dart';
 import 'media.dart';
 import 'profile.dart';
 import 'search.dart';
+import 'social.dart';
 import 'widgets.dart';
 
 class Shell extends StatefulWidget {
@@ -87,7 +89,7 @@ class _ShellState extends State<Shell> {
       return;
     }
     if (!mounted) return;
-    final done = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => Preview(File(file.path), video: source.$2, kind: kind)));
+    final done = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => Editor(File(file.path), video: source.$2, kind: kind)));
     if (done == true && mounted) {
       setState(() {
         version++;
@@ -96,46 +98,6 @@ class _ShellState extends State<Shell> {
       toast(context, 'تم النشر');
     }
   }
-}
-
-class Preview extends StatefulWidget {
-  const Preview(this.file, {super.key, required this.video, required this.kind});
-  final File file;
-  final bool video;
-  final String kind;
-
-  @override
-  State<Preview> createState() => _PreviewState();
-}
-
-class _PreviewState extends State<Preview> {
-  final caption = TextEditingController();
-  bool busy = false;
-
-  Future<void> send() async {
-    setState(() => busy = true);
-    final ok = await attempt(context, () => publish(file: widget.file, video: widget.video, kind: widget.kind, caption: caption.text.trim()));
-    if (!mounted) return;
-    if (ok) {
-      Navigator.pop(context, true);
-    } else {
-      setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('معاينة')),
-        body: ListView(padding: const EdgeInsets.all(16), children: [
-          SizedBox(
-            height: 380,
-            child: widget.video ? const Center(child: Icon(Icons.movie, size: 80)) : Image.file(widget.file, fit: BoxFit.contain),
-          ),
-          const SizedBox(height: 16),
-          TextField(controller: caption, maxLength: 2200, maxLines: 3, minLines: 1, decoration: const InputDecoration(labelText: 'الوصف والهاشتاكات', border: OutlineInputBorder())),
-          FilledButton(onPressed: busy ? null : send, child: Text(busy ? 'جارٍ النشر…' : 'نشر')),
-        ]),
-      );
 }
 
 class Feed extends StatefulWidget {
@@ -147,7 +109,7 @@ class Feed extends StatefulWidget {
 }
 
 class _FeedState extends State<Feed> {
-  List<Json>? posts, stories;
+  List<Json>? posts;
   Json? me;
   bool failed = false;
   int unreadMessages = 0, unreadNotes = 0;
@@ -192,16 +154,14 @@ class _FeedState extends State<Feed> {
   Future<void> load() async {
     try {
       final ids = [...await followingIds(), myId];
-      final since = DateTime.now().toUtc().subtract(const Duration(hours: 24)).toIso8601String();
       final results = await Future.wait<dynamic>([
         sb.from('posts').select(postColumns).inFilter('author', ids).inFilter('kind', ['post', 'reel']).eq('archived', false).order('created_at', ascending: false).limit(30),
-        sb.from('posts').select(postColumns).inFilter('author', ids).eq('kind', 'story').gt('created_at', since).order('created_at', ascending: true),
+        refreshStories(ids),
         sb.from('profiles').select().eq('id', myId).single(),
       ]);
       if (!mounted) return;
       setState(() {
         posts = results[0] as List<Json>;
-        stories = results[1] as List<Json>;
         me = results[2] as Json;
         failed = false;
       });
@@ -212,18 +172,12 @@ class _FeedState extends State<Feed> {
 
   @override
   Widget build(BuildContext context) {
-    final byAuthor = <String, List<Json>>{};
-    for (final s in stories ?? <Json>[]) {
-      byAuthor.putIfAbsent(s['author'] as String, () => []).add(s);
-    }
     Widget bubble(Json profile, String label, List<Json>? list) => GestureDetector(
-          onTap: list == null
-              ? widget.onCreateStory
-              : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => StoryViewer(list))),
+          onTap: list == null ? widget.onCreateStory : () => openStory(context, list),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Avatar(profile, size: 60, ring: list != null),
+              Avatar(profile, size: 60),
               const SizedBox(height: 4),
               Text(label, style: const TextStyle(fontSize: 12)),
             ]),
@@ -248,11 +202,14 @@ class _FeedState extends State<Feed> {
                   return Column(children: [
                     SizedBox(
                       height: 100,
-                      child: ListView(scrollDirection: Axis.horizontal, children: [
+                      child: ValueListenableBuilder<Map<String, List<Json>>>(
+                        valueListenable: activeStories,
+                        builder: (context, byAuthor, _) => ListView(scrollDirection: Axis.horizontal, children: [
                         bubble(me!, byAuthor[myId] == null ? 'أضف قصة' : 'قصتك', byAuthor[myId]),
                         for (final e in byAuthor.entries)
                           if (e.key != myId) bubble(e.value.first['profile'] as Json, (e.value.first['profile'] as Json)['username'] as String, e.value),
-                      ]),
+                        ]),
+                      ),
                     ),
                     const Divider(height: 1),
                     if (posts!.isEmpty) const Padding(padding: EdgeInsets.all(40), child: Text('تابع أشخاصاً من البحث لتظهر منشوراتهم هنا', textAlign: TextAlign.center)),
@@ -336,9 +293,18 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
             Column(children: [
               AnimatedBuilder(animation: timer, builder: (_, __) => LinearProgressIndicator(value: (index + timer.value) / widget.stories.length, minHeight: 3)),
               ListTile(
-                leading: Avatar(author),
+                leading: Avatar(author, story: false),
                 title: Text(author['username'] as String, style: const TextStyle(color: Colors.white)),
-                subtitle: s['author'] == myId ? Text('${s['view_count']} مشاهدة', style: const TextStyle(color: Colors.white70)) : null,
+                subtitle: s['author'] == myId
+                    ? InkWell(
+                        onTap: () async {
+                          timer.stop();
+                          await showViewers(context, s['id'] as String);
+                          if (mounted) timer.forward();
+                        },
+                        child: Text('👁 ${s['view_count']} مشاهدة', style: const TextStyle(color: Colors.white70)),
+                      )
+                    : null,
                 trailing: IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close, color: Colors.white)),
               ),
               const Spacer(),

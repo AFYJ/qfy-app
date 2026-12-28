@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data.dart';
 import 'auth.dart';
 import 'home.dart';
+import 'session.dart';
 
 const navy = Color(0xFF050F2E);
 const blue = Color(0xFF0A5BFF);
@@ -60,6 +61,7 @@ class _GateState extends State<Gate> {
     super.initState();
     sb.auth.onAuthStateChange.listen((s) {
       final id = s.session?.user.id;
+      if (s.session != null) remember();
       if (s.event == AuthChangeEvent.passwordRecovery) return;
       if (id != shownFor || screen == null) refresh();
     }, onError: (Object e) {});
@@ -67,6 +69,7 @@ class _GateState extends State<Gate> {
 
   Future<void> refresh() async {
     final user = sb.auth.currentUser;
+    if (shownFor != user?.id) clearCaches();
     shownFor = user?.id;
     Widget next;
     try {
@@ -79,7 +82,8 @@ class _GateState extends State<Gate> {
           next = CodeScreen(onDone: refresh);
         } else {
           final row = await sb.from('profiles').select().eq('id', user.id).maybeSingle();
-          next = row == null ? UsernameScreen(onDone: refresh) : const Shell();
+          if (row != null) await remember(profile: row);
+          next = row == null ? UsernameScreen(onDone: refresh) : Shell(key: ValueKey(user.id));
         }
       }
     } catch (e) {
