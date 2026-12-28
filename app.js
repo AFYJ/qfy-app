@@ -1,9 +1,8 @@
-(() => {
 const { db, uid, tagsOf } = window.QFY;
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app'), layer = $('#layer');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const rich = s => esc(s).replace(/(^|\s)#([\p{L}\p{N}_]+)/gu, (m, a, t) => `${a}<button class="tag" data-act="tag" data-id="${t}">#${t}</button>`);
+let rich = s => esc(s).replace(/(^|\s)#([\p{L}\p{N}_]+)/gu, (m, a, t) => `${a}<button class="tag" data-act="tag" data-id="${t}">#${t}</button>`);
 const P = {
   home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
@@ -43,7 +42,7 @@ async function loadPeople(ids) {
   if (need.length) (await db.select('profiles', { in: { id: need }, order: false })).forEach(p => people[p.id] = p);
 }
 const who = id => people[id] || { id, username: 'محذوف', name: '', avatar: '' };
-const av = (p, cls = '') => p.avatar && db.avatarUrl(p.avatar)
+let av = (p, cls = '') => p.avatar && db.avatarUrl(p.avatar)
   ? `<img class="av ${cls}" src="${esc(db.avatarUrl(p.avatar))}" alt="">`
   : `<span class="av ${cls}" aria-hidden="true">${esc((p.name || p.username || '?')[0].toUpperCase())}</span>`;
 const uname = p => `<b class="ltr">${esc(p.username)}</b>`;
@@ -67,23 +66,23 @@ async function posts(f) {
 const followingIds = async () => (await db.select('follows', { eq: { follower: me.id, status: 'active' }, order: false })).map(f => f.following);
 
 /* ---------- عناصر العرض ---------- */
-const media = (p, cls = 'media', attrs = 'controls playsinline preload="metadata"') => p.media_type === 'video'
+let media = (p, cls = 'media', attrs = 'controls playsinline preload="metadata"') => p.media_type === 'video'
   ? `<video class="${cls}" src="${esc(p.url)}" style="filter:${esc(p.look)}" ${attrs}></video>`
   : `<img class="${cls}" src="${esc(p.url)}" alt="${esc(p.caption || 'صورة منشورة')}">`;
-const likeText = p => who(p.author).hide_likes && p.author !== me.id ? 'إعجاب' : `${p.like_count} إعجاب`;
-const actBtns = p => `<button class="ib ${p.liked ? 'liked' : ''}" data-act="like" data-id="${p.id}" aria-label="إعجاب" aria-pressed="${p.liked}">${icon('heart')}<span>${likeText(p)}</span></button>
+let likeText = p => who(p.author).hide_likes && p.author !== me.id ? 'إعجاب' : `${p.like_count} إعجاب`;
+let actBtns = p => `<button class="ib ${p.liked ? 'liked' : ''}" data-act="like" data-id="${p.id}" aria-label="إعجاب" aria-pressed="${p.liked}">${icon('heart')}<span>${likeText(p)}</span></button>
   <button class="ib" data-act="comments" data-id="${p.id}" aria-label="التعليقات">${icon('chat')}<span>${p.comment_count}</span></button>
   ${btn('share', 'send', 'مشاركة', `data-id="${p.id}"`)}`;
-const card = p => { const a = who(p.author); return `<article class="post">
+let card = p => { const a = who(p.author); return `<article class="post">
   <div class="head row"><button class="row grow" data-act="user" data-id="${a.id}">${av(a)}<span>${uname(a)}<br><span class="mute">${esc(p.location)}</span></span></button>${btn('postMenu', 'more', 'خيارات المنشور', `data-id="${p.id}"`)}</div>
   ${media(p)}
   <div class="acts">${actBtns(p)}<span class="grow"></span><button class="ib ${p.saved ? 'saved' : ''}" data-act="save" data-id="${p.id}" aria-label="حفظ">${icon('save')}</button></div>
   <div class="cap">${uname(a)} ${rich(p.caption)}</div>
   <div class="cap mute">${new Date(p.created_at).toLocaleDateString('ar-IQ', { day: 'numeric', month: 'long' })}</div></article>`; };
-const grid = list => list.length ? `<div class="grid">${list.map(p => `<button data-act="open" data-id="${p.id}" aria-label="فتح المنشور">${media(p, '', 'muted preload="metadata"')}${p.kind === 'reel' ? '<i>▶</i>' : ''}</button>`).join('')}</div>` : '<div class="empty">لا توجد منشورات هنا بعد</div>';
+let grid = list => list.length ? `<div class="grid">${list.map(p => `<button data-act="open" data-id="${p.id}" aria-label="فتح المنشور">${media(p, '', 'muted preload="metadata"')}${p.kind === 'reel' ? '<i>▶</i>' : ''}</button>`).join('')}</div>` : '<div class="empty">لا توجد منشورات هنا بعد</div>';
 const empty = t => `<div class="empty">${t}</div>`;
-const top = (title, end = '') => `<header class="top">${stack.length ? btn('back', 'back', 'رجوع') : ''}<h1>${title}</h1>${end}</header>`;
-const userRow = (p, end = '') => `<div class="item"><button class="row grow" data-act="user" data-id="${p.id}">${av(p)}<span>${uname(p)}<br><span class="mute">${esc(p.name)}</span></span></button>${end}</div>`;
+const pageTop = (title, end = '') => `<header class="top">${stack.length ? btn('back', 'back', 'رجوع') : ''}<h1>${title}</h1>${end}</header>`;
+let userRow = (p, end = '') => `<div class="item"><button class="row grow" data-act="user" data-id="${p.id}">${av(p)}<span>${uname(p)}<br><span class="mute">${esc(p.name)}</span></span></button>${end}</div>`;
 
 /* ---------- الشاشات ---------- */
 const screens = {
@@ -108,7 +107,7 @@ const screens = {
       <div class="seg">${[['top', 'استكشف'], ['users', 'حسابات'], ['tags', 'هاشتاك'], ['posts', 'منشورات']].map(([k, l]) => `<button data-act="tab" data-id="${k}" class="${(view.tab || 'top') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="results">${await results()}</div>`;
   },
-  async tag() { return top(`<span class="ltr">#${esc(view.id)}</span>`) + grid(await posts({ has: ['tags', view.id] })); },
+  async tag() { return pageTop(`<span class="ltr">#${esc(view.id)}</span>`) + grid(await posts({ has: ['tags', view.id] })); },
   async reels() {
     const list = await posts({ eq: { kind: 'reel' }, limit: 30 });
     return `<div class="reels">${list.map(p => `<section class="reel">${media(p, '', 'loop muted playsinline data-act="mute"')}
@@ -135,7 +134,7 @@ const screens = {
       : all.filter(x => x.kind === tab && !x.archived));
     const state = mineFollow[0]?.status;
     const stat = (n, l, act) => `<button ${act && !locked ? `data-act="list" data-id="${id}" data-to="${act}"` : ''}><b>${n}</b>${l}</button>`;
-    return top(`<span class="ltr">${esc(p.username)}</span>`, mine ? btn('go', 'menu', 'الإعدادات', 'data-to="settings"') : btn('userMenu', 'more', 'خيارات الحساب', `data-id="${id}"`)) +
+    return pageTop(`<span class="ltr">${esc(p.username)}</span>`, mine ? btn('go', 'menu', 'الإعدادات', 'data-to="settings"') : btn('userMenu', 'more', 'خيارات الحساب', `data-id="${id}"`)) +
       `<div class="pad stack"><div class="row"><span class="orbit" style="width:96px;height:96px">${av(p, 'lg')}</span><div class="stats">${stat(locked ? '–' : all.filter(x => !x.archived).length, 'منشور')}${stat(followers.length, 'متابِع', 'followers')}${stat(following.length, 'يتابع', 'following')}</div></div>
       <div><b>${esc(p.name)}</b> ${p.is_private ? '<span class="mute">حساب خاص</span>' : ''}<div style="white-space:pre-wrap">${esc(p.bio)}</div>${/^https?:\/\//i.test(p.link) ? `<a class="ltr" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">${esc(p.link)}</a>` : ''}</div>
       <div class="row">${mine ? '<button class="btn alt grow" data-act="go" data-to="edit">تعديل الملف</button><button class="btn alt grow" data-act="share" data-id="me">مشاركة الملف</button>'
@@ -146,7 +145,7 @@ const screens = {
   },
   async post() {
     const [p] = await hydrate(await db.select('posts', { eq: { id: view.id } }));
-    return top('المنشور') + (p ? card(p) : empty('المنشور غير متاح'));
+    return pageTop('المنشور') + (p ? card(p) : empty('المنشور غير متاح'));
   },
   async list() {
     const mineCol = view.to === 'followers' ? 'following' : 'follower', other = view.to === 'followers' ? 'follower' : 'following';
@@ -164,7 +163,7 @@ const screens = {
       ...comments.map(c => ({ u: c.author, t: 'علّق: ' + c.body, at: c.created_at, p: c.post_id }))].filter(x => x.u !== me.id).sort((a, b) => b.at.localeCompare(a.at));
     const reqs = follows.filter(f => f.status === 'pending');
     await loadPeople([...items.map(i => i.u), ...reqs.map(r => r.follower)]);
-    return top('النشاط') + (reqs.length ? '<div class="group">طلبات المتابعة</div>' + reqs.map(r => userRow(who(r.follower), `<button class="btn" data-act="accept" data-id="${r.follower}">قبول</button><button class="btn alt" data-act="removeFollower" data-id="${r.follower}">رفض</button>`)).join('') : '') +
+    return pageTop('النشاط') + (reqs.length ? '<div class="group">طلبات المتابعة</div>' + reqs.map(r => userRow(who(r.follower), `<button class="btn" data-act="accept" data-id="${r.follower}">قبول</button><button class="btn alt" data-act="removeFollower" data-id="${r.follower}">رفض</button>`)).join('') : '') +
       (items.map(i => `<button class="item" data-act="${i.p ? 'open' : 'user'}" data-id="${i.p || i.u}">${av(who(i.u))}<span class="grow">${uname(who(i.u))} ${esc(i.t)}</span></button>`).join('') || (reqs.length ? '' : empty('الإعجابات والتعليقات والمتابعون الجدد يظهرون هنا')));
   },
   async inbox() {
@@ -172,25 +171,25 @@ const screens = {
     const hidden = await blockedIds(), last = {};
     [...a, ...b].sort((x, y) => y.created_at.localeCompare(x.created_at)).forEach(m => { const o = m.sender === me.id ? m.recipient : m.sender; if (!hidden.includes(o)) last[o] ||= m; });
     await loadPeople(Object.keys(last));
-    return top('الرسائل') + (Object.entries(last).map(([o, m]) => `<button class="item" data-act="chatWith" data-id="${o}">${av(who(o))}<span class="grow">${uname(who(o))}<br><span class="mute">${esc(m.body.slice(0, 60))}</span></span></button>`).join('') || empty('ابدأ محادثة من زر "مراسلة" في أي ملف شخصي'));
+    return pageTop('الرسائل') + (Object.entries(last).map(([o, m]) => `<button class="item" data-act="chatWith" data-id="${o}">${av(who(o))}<span class="grow">${uname(who(o))}<br><span class="mute">${esc(m.body.slice(0, 60))}</span></span></button>`).join('') || empty('ابدأ محادثة من زر "مراسلة" في أي ملف شخصي'));
   },
   async chat() {
     const [a, b] = await Promise.all([db.select('messages', { eq: { sender: me.id, recipient: view.id } }), db.select('messages', { eq: { sender: view.id, recipient: me.id } }), loadPeople([view.id])]);
     const all = [...a, ...b].sort((x, y) => x.created_at.localeCompare(y.created_at));
-    return top(`<span class="ltr">${esc(who(view.id).username)}</span>`, btn('refresh', 'more', 'تحديث المحادثة')) +
+    return pageTop(`<span class="ltr">${esc(who(view.id).username)}</span>`, btn('refresh', 'more', 'تحديث المحادثة')) +
       `<div class="pad stack">${all.map(m => `<div class="bubble ${m.sender === me.id ? 'me' : ''}">${esc(m.body)}</div>`).join('') || empty('اكتب أول رسالة')}
       <form class="row" data-form="message"><input class="field grow" name="body" maxlength="1000" placeholder="رسالة" autocomplete="off" required aria-label="رسالة"><button class="btn">إرسال</button></form></div>`;
   },
   async settings() {
     const row = (to, l, sub) => `<button class="item" data-act="go" data-to="${to}"><span class="grow">${l}<br><span class="mute">${sub}</span></span></button>`;
-    return top('الإعدادات والخصوصية') +
+    return pageTop('الإعدادات والخصوصية') +
       '<div class="group">حسابك</div>' + row('edit', 'تعديل الملف الشخصي', 'الصورة والاسم واسم المستخدم والنبذة') + row('security', 'الأمان وتسجيل الدخول', 'كلمة المرور والتحقق بخطوتين') +
       '<div class="group">من يرى ويتفاعل</div>' + row('privacy', 'الخصوصية', 'الحساب الخاص والتعليقات والرسائل') + row('blocked', 'الحسابات المحظورة', 'إدارة قائمة الحظر') + row('archive', 'الأرشيف', 'منشورات أخفيتها من ملفك') +
       '<div class="group">التطبيق والبيانات</div><button class="item" data-act="theme">الوضع الليلي / النهاري</button><button class="item" data-act="export">تنزيل نسخة من بياناتك</button>' +
       '<button class="item" data-act="logout">تسجيل الخروج</button><button class="item" data-act="deleteAccount" style="color:var(--danger)">حذف الحساب نهائياً</button>';
   },
   async edit() {
-    return top('تعديل الملف الشخصي') + `<form class="pad stack" data-form="profile">
+    return pageTop('تعديل الملف الشخصي') + `<form class="pad stack" data-form="profile">
       <label class="row">${av(me, 'lg')}<span class="btn alt">تغيير الصورة</span><input type="file" accept="image/*" data-change="avatar" hidden></label>
       <label class="f">الاسم<input class="field" name="name" maxlength="50" value="${esc(me.name)}"></label>
       <label class="f">اسم المستخدم<input class="field" name="username" dir="ltr" minlength="3" maxlength="20" required value="${esc(me.username)}"></label>
@@ -201,21 +200,21 @@ const screens = {
   async privacy() {
     const check = (k, l, sub) => `<label class="item"><span class="grow">${l}<br><span class="mute">${sub}</span></span><input type="checkbox" data-change="setting" name="${k}" ${me[k] ? 'checked' : ''}></label>`;
     const pick = (k, l) => `<label class="item"><span class="grow">${l}</span><select class="field" style="width:auto" data-change="setting" name="${k}">${[['everyone', 'الجميع'], ['followers', 'متابِعوك'], ['none', 'لا أحد']].map(([v, t]) => `<option value="${v}" ${me[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
-    return top('الخصوصية') + check('is_private', 'حساب خاص', 'المنشورات والقصص والمقاطع للمتابعين المقبولين فقط') + check('hide_likes', 'إخفاء عدد الإعجابات', 'لا يظهر العدد للآخرين داخل التطبيق') + pick('comments_from', 'من يستطيع التعليق') + pick('messages_from', 'من يستطيع مراسلتك');
+    return pageTop('الخصوصية') + check('is_private', 'حساب خاص', 'المنشورات والقصص والمقاطع للمتابعين المقبولين فقط') + check('hide_likes', 'إخفاء عدد الإعجابات', 'لا يظهر العدد للآخرين داخل التطبيق') + pick('comments_from', 'من يستطيع التعليق') + pick('messages_from', 'من يستطيع مراسلتك');
   },
   async security() {
-    if (!db.live) return top('الأمان') + empty('كلمة المرور والتحقق بخطوتين وتسجيل الخروج من كل الأجهزة تعمل بعد ربط التطبيق بالخادم');
+    if (!db.live) return pageTop('الأمان') + empty('كلمة المرور والتحقق بخطوتين وتسجيل الخروج من كل الأجهزة تعمل بعد ربط التطبيق بالخادم');
     const f = await db.auth.factor();
-    return top('الأمان وتسجيل الدخول') + `<div class="item">البريد<span class="grow ltr">${esc(user.email)}</span></div>
+    return pageTop('الأمان وتسجيل الدخول') + `<div class="item">البريد<span class="grow ltr">${esc(user.email)}</span></div>
       <form class="pad stack" data-form="password"><label class="f">كلمة مرور جديدة<input class="field" type="password" name="password" minlength="8" autocomplete="new-password" required></label><button class="btn">تغيير كلمة المرور</button></form>
       <button class="item" data-act="${f ? 'mfaOff' : 'mfaOn'}">${f ? 'إيقاف التحقق بخطوتين' : 'تفعيل التحقق بخطوتين (تطبيق المصادقة)'}</button>
       <button class="item" data-act="logoutAll">تسجيل الخروج من كل الأجهزة</button>`;
   },
   async blocked() {
     const ids = await blockedIds(); await loadPeople(ids);
-    return top('الحسابات المحظورة') + (ids.map(i => userRow(who(i), `<button class="btn alt" data-act="unblock" data-id="${i}">إلغاء الحظر</button>`)).join('') || empty('لم تحظر أي حساب'));
+    return pageTop('الحسابات المحظورة') + (ids.map(i => userRow(who(i), `<button class="btn alt" data-act="unblock" data-id="${i}">إلغاء الحظر</button>`)).join('') || empty('لم تحظر أي حساب'));
   },
-  async archive() { return top('الأرشيف') + grid(await hydrate(await db.select('posts', { eq: { author: me.id, archived: true } }))); },
+  async archive() { return pageTop('الأرشيف') + grid(await hydrate(await db.select('posts', { eq: { author: me.id, archived: true } }))); },
 };
 
 async function results() {
@@ -295,96 +294,6 @@ async function removePost(id) {
   });
 }
 
-/* ---------- محرر النشر ---------- */
-const PRESETS = { 'أصلي': [100, 100, 100, 0, 0], 'أزرق QFY': [102, 108, 115, -25, 0], 'دافئ': [104, 102, 110, 25, 0], 'ساطع': [115, 105, 112, 0, 0], 'سينما': [92, 125, 80, 8, 0], 'أبيض وأسود': [105, 115, 0, 0, 0], 'قديم': [105, 90, 55, 35, 0] };
-let ed = null;
-function createMenu() { choice([['pick', 'منشور (صورة أو فيديو)', 'post'], ['pick', 'قصة تختفي بعد 24 ساعة', 'story'], ['pick', 'مقطع قصير (حتى 60 ثانية)', 'reel']]); }
-function pick(kind) {
-  close();
-  const i = document.createElement('input');
-  i.type = 'file'; i.accept = kind === 'reel' ? 'video/*' : 'image/*,video/*';
-  i.onchange = () => i.files[0] && startEditor(kind, i.files[0]);
-  i.click();
-}
-async function startEditor(kind, file) {
-  const video = file.type.startsWith('video');
-  if (file.size > 50 * 1048576) return toast('الملف أكبر من 50 ميغابايت');
-  const url = URL.createObjectURL(file);
-  ed = { kind: kind === 'post' && video ? 'reel' : kind, file, url, video, step: 1, preset: 'أصلي', adj: [...PRESETS['أصلي']], ratio: kind === 'story' ? 9 / 16 : 0, zoom: 1, x: 0, y: 0, rot: 0, text: '', textY: 80, caption: '', location: '', comments_off: false };
-  const el = document.createElement(video ? 'video' : 'img');
-  el.src = url; ed.el = el;
-  await new Promise((res, rej) => { el[video ? 'onloadedmetadata' : 'onload'] = res; el.onerror = rej; }).catch(() => ed = null);
-  if (!ed) return toast('تعذر فتح هذا الملف. جرّب JPG أو MP4');
-  if (video && ed.kind === 'reel' && el.duration > 61) return toast('المقطع أطول من 60 ثانية');
-  drawEditor();
-}
-const videoLook = a => `brightness(${a[0]}%) contrast(${a[1]}%) saturate(${a[2]}%) sepia(${Math.max(0, a[3])}%)`;
-// المعالجة على البكسلات مباشرة حتى تعمل على آيفون أيضاً
-function paint(canvas, max) {
-  const img = ed.el, turned = ed.rot % 180 !== 0;
-  const iw = turned ? img.naturalHeight : img.naturalWidth, ih = turned ? img.naturalWidth : img.naturalHeight;
-  const ratio = ed.ratio || iw / ih;
-  const w = Math.round(ratio >= 1 ? max : max * ratio), h = Math.round(ratio >= 1 ? max / ratio : max);
-  canvas.width = w; canvas.height = h;
-  const c = canvas.getContext('2d', { willReadFrequently: true });
-  const s = Math.max(w / iw, h / ih) * ed.zoom, sw = iw * s, sh = ih * s;
-  c.translate(w / 2 + ed.x / 100 * (sw - w) / 2, h / 2 + ed.y / 100 * (sh - h) / 2);
-  c.rotate(ed.rot * Math.PI / 180);
-  c.drawImage(img, -img.naturalWidth * s / 2, -img.naturalHeight * s / 2, img.naturalWidth * s, img.naturalHeight * s);
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  const [br, co, sa, warm] = ed.adj, d = c.getImageData(0, 0, w, h), p = d.data, b = br / 100, k = co / 100, t = sa / 100;
-  for (let i = 0; i < p.length; i += 4) {
-    let r = (p[i] * b - 128) * k + 128, g = (p[i + 1] * b - 128) * k + 128, bl = (p[i + 2] * b - 128) * k + 128;
-    const l = .299 * r + .587 * g + .114 * bl;
-    p[i] = l + (r - l) * t + warm; p[i + 1] = l + (g - l) * t; p[i + 2] = l + (bl - l) * t - warm;
-  }
-  c.putImageData(d, 0, 0);
-  if (ed.text) {
-    c.direction = 'rtl'; c.textAlign = 'center'; c.fillStyle = '#fff'; c.shadowColor = '#000c'; c.shadowBlur = w / 60;
-    let size = w / 12; c.font = `600 ${size}px "IBM Plex Sans Arabic",sans-serif`;
-    const tw = c.measureText(ed.text).width; if (tw > w * .9) { size *= w * .9 / tw; c.font = `600 ${size}px "IBM Plex Sans Arabic",sans-serif`; }
-    c.fillText(ed.text, w / 2, h * ed.textY / 100);
-  }
-}
-const slider = (k, label, min, max, val) => `<label class="f">${label}<input type="range" data-ed="${k}" min="${min}" max="${max}" step="any" value="${val}"></label>`;
-function drawEditor() {
-  const names = { post: 'منشور', story: 'قصة', reel: 'مقطع' };
-  const stage = ed.video ? `<video src="${ed.url}" autoplay muted loop playsinline style="filter:${videoLook(ed.adj)}"></video>` : '<canvas></canvas>';
-  const tools = ed.step === 1 ? `
-    <div class="chips">${Object.keys(PRESETS).map(n => `<button data-act="preset" data-id="${n}" class="${ed.preset === n ? 'on' : ''}">${n}</button>`).join('')}</div>
-    ${slider(0, 'السطوع', 60, 140, ed.adj[0])}${slider(1, 'التباين', 60, 150, ed.adj[1])}${slider(2, 'التشبّع', 0, 180, ed.adj[2])}
-    ${ed.video ? '' : `<div class="chips">${[[0, 'الأصلي'], [1, 'مربع'], [4 / 5, '4:5'], [9 / 16, '9:16']].map(([v, l]) => `<button data-act="ratio" data-id="${v}" class="${ed.ratio === v ? 'on' : ''}">${l}</button>`).join('')}<button data-act="rotate">تدوير</button></div>
-    ${slider('zoom', 'تكبير', 1, 3, ed.zoom)}${slider('x', 'تحريك أفقي', -100, 100, ed.x)}${slider('y', 'تحريك عمودي', -100, 100, ed.y)}
-    <label class="f">نص على الصورة<input class="field" data-ed="text" maxlength="60" value="${esc(ed.text)}"></label>${slider('textY', 'موضع النص', 10, 95, ed.textY)}`}
-    <button class="btn" data-act="step" data-id="2">التالي: المعاينة</button>` : `
-    <label class="f">الوصف والهاشتاكات<textarea class="field" data-ed="caption" rows="3" maxlength="2200" placeholder="اكتب وصفاً #هاشتاك">${esc(ed.caption)}</textarea></label>
-    ${ed.kind === 'story' ? '' : `<label class="f">الموقع<input class="field" data-ed="location" maxlength="60" value="${esc(ed.location)}"></label>
-    <label class="row"><input type="checkbox" data-ed="comments_off" ${ed.comments_off ? 'checked' : ''}>إيقاف التعليقات</label>`}
-    <div class="row"><button class="btn alt grow" data-act="step" data-id="1">رجوع للتعديل</button><button class="btn grow" data-act="publish">نشر ${names[ed.kind]}</button></div>`;
-  layer.innerHTML = `<div class="full"><div><header class="top"><h1>${ed.step === 1 ? 'تعديل' : 'معاينة'} ${names[ed.kind]}</h1>${btn('close', 'x', 'إلغاء')}</header><div class="stage">${stage}</div><div class="pad stack">${tools}</div></div></div>`;
-  if (!ed.video) paint($('.stage canvas'), 640);
-}
-let paintQueued = false;
-function onEdit(el) {
-  const k = el.dataset.ed;
-  if (/^\d$/.test(k)) ed.adj[k] = +el.value;
-  else ed[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value;
-  if (['caption', 'location', 'comments_off'].includes(k)) return;
-  if (ed.video) $('.stage video').style.filter = videoLook(ed.adj);
-  else if (!paintQueued) { paintQueued = true; requestAnimationFrame(() => { paintQueued = false; if (ed && $('.stage canvas')) paint($('.stage canvas'), 640); }); }
-}
-async function publish() {
-  let blob = ed.file;
-  if (!ed.video) { const c = document.createElement('canvas'); paint(c, 1350); blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .86)); }
-  const id = uid(), ext = ed.video ? ({ 'video/webm': 'webm', 'video/quicktime': 'mov' }[blob.type] || 'mp4') : 'jpg';
-  const path = `${me.id}/${id}.${ext}`;
-  await db.upload('media', path, blob);
-  try {
-    await db.insert('posts', { id, author: me.id, kind: ed.kind, media_path: path, media_type: ed.video ? 'video' : 'image', caption: ed.caption.trim(), location: ed.location.trim(), look: ed.video ? videoLook(ed.adj) : '', tags: tagsOf(ed.caption), comments_off: ed.comments_off });
-  } catch (e) { await db.removeFiles('media', [path]).catch(() => {}); throw e; }
-  ed = null; close(); toast('تم النشر'); stack = []; view = { name: 'home' }; render();
-}
-
 /* ---------- الدخول والتسجيل ---------- */
 function authScreen(mode = 'in') {
   close();
@@ -428,7 +337,7 @@ const actions = {
   tabnav: id => { stack = []; view = { name: id }; render(); },
   go: (_, el) => go(el.dataset.to),
   back: () => { view = stack.pop() || { name: 'home' }; render(); },
-  close: () => { const story = $('.viewer'); ed = null; close(); if (story) render(true); },
+  close: () => { const story = $('.viewer'); close(); if (story) render(true); },
   dismiss: (_, el, ev) => { if (ev.target === el) close(); },
   tab: async id => { view.tab = id; await render(true); },
   user: id => id === me.id ? go('profile') : go('profile', { id }),
@@ -437,13 +346,6 @@ const actions = {
   list: (id, el) => go('list', { id, to: el.dataset.to }),
   chatWith: id => go('chat', { id }),
   refresh: () => render(),
-  create: createMenu,
-  pick,
-  preset: n => { ed.preset = n; ed.adj = [...PRESETS[n]]; drawEditor(); },
-  ratio: v => { ed.ratio = +v; drawEditor(); },
-  rotate: () => { ed.rot = (ed.rot + 90) % 360; drawEditor(); },
-  step: n => { ed.step = +n; drawEditor(); },
-  publish: async (_, el) => { el.disabled = true; el.textContent = 'جارٍ النشر…'; try { await publish(); } catch (e) { el.disabled = false; el.textContent = 'إعادة المحاولة'; throw e; } },
   mute: (_, el) => { el.muted = !el.muted; },
   like: async (id, el) => {
     const p = shown[id], on = !p.liked;
@@ -541,7 +443,6 @@ document.addEventListener('submit', async e => {
 let typing, checking;
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.dataset.ed !== undefined && ed) return onEdit(t);
   if (t.id === 'q') { view.q = t.value; clearTimeout(typing); typing = setTimeout(async () => { const q = t.value, html = await results(); if ($('#results') && view.q === q) $('#results').innerHTML = html; }, 250); }
   if (t.dataset.change === 'check') {
     clearTimeout(checking);
@@ -573,10 +474,4 @@ document.addEventListener('change', async e => {
   } catch (x) { fail(x); }
 });
 
-(async () => {
-  try {
-    await db.init(() => sheet('<h2>كلمة مرور جديدة</h2><form class="stack" data-form="password"><input class="field" type="password" name="password" minlength="8" autocomplete="new-password" required aria-label="كلمة المرور الجديدة"><button class="btn">حفظ كلمة المرور</button></form>'));
-    await start();
-  } catch (e) { authScreen(); fail(e); }
-})();
-})();
+

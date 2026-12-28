@@ -4,6 +4,18 @@ const cfg = window.QFY_CONFIG || {};
 const live = !!(cfg.url && cfg.key);
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2));
 
+/* ---------- الحسابات المحفوظة على هذا الجهاز ---------- */
+const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch {} return null; };
+const accounts = {
+  list: () => store('qfy-accounts') || [],
+  active: () => store('qfy-active') || '',
+  remember(p) { const slot = this.active(); store('qfy-accounts', [...this.list().filter(a => a.slot !== slot && a.id !== p.id), { slot, id: p.id, username: p.username, avatar: p.avatar }]); },
+  forget() { store('qfy-accounts', this.list().filter(a => a.slot !== this.active())); store('qfy-active', this.list()[0]?.slot || ''); },
+  use(slot) { store('qfy-active', slot); location.reload(); },
+  add() { this.use(uid().slice(0, 8)); },
+  cancel() { this.use(this.list()[0]?.slot || ''); },
+};
+
 /* ---------- الخادم الحقيقي ---------- */
 function liveDB() {
   let sb, onRecovery = () => {};
@@ -26,7 +38,9 @@ function liveDB() {
         s.onload = res; s.onerror = () => rej(new Error('تعذر تحميل مكتبة الاتصال'));
         document.head.append(s);
       });
-      sb = window.supabase.createClient(cfg.url, cfg.key);
+      // كل حساب محفوظ له مفتاح تخزين خاص، فيمكن التبديل دون إعادة تسجيل الدخول
+      const slot = accounts.active();
+      sb = window.supabase.createClient(cfg.url, cfg.key, slot ? { auth: { storageKey: 'qfy-auth-' + slot } } : undefined);
       sb.auth.onAuthStateChange(e => { if (e === 'PASSWORD_RECOVERY') setTimeout(onRecovery); });
     },
     async select(t, f = {}) {
@@ -39,9 +53,19 @@ function liveDB() {
     async remove(t, match) { ok(await sb.from(t).delete().match(match)); },
     async upload(bucket, path, blob) { ok(await sb.storage.from(bucket).upload(path, blob, { contentType: blob.type.split(';')[0] })); return path; },
     async removeFiles(bucket, paths) { if (paths.length) ok(await sb.storage.from(bucket).remove(paths)); },
-    async urls(paths) {
+    async upsert(t, row, onConflict, ignoreDuplicates = false) { ok(await sb.from(t).upsert(row, { onConflict, ignoreDuplicates })); },
+    async rpc(fn, args) { return ok(await sb.rpc(fn, args)); },
+    subscribe(me, on) {
+      const ch = sb.channel('me-' + me);
+      const add = (event, table, filter) => ch.on('postgres_changes', { event, schema: 'public', table, ...(filter && { filter }) }, x => on(table, x.eventType, x.new, x.old));
+      add('*', 'notifications', `user_id=eq.${me}`); add('INSERT', 'messages', `recipient=eq.${me}`);
+      add('UPDATE', 'messages', `sender=eq.${me}`); add('DELETE', 'messages'); add('INSERT', 'signals', `recipient=eq.${me}`);
+      ch.subscribe();
+      return () => sb.removeChannel(ch);
+    },
+    async urls(paths, bucket = 'media', seconds = 3600) {
       if (!paths.length) return {};
-      const d = ok(await sb.storage.from('media').createSignedUrls(paths, 3600));
+      const d = ok(await sb.storage.from(bucket).createSignedUrls(paths, seconds));
       return Object.fromEntries(d.map(x => [x.path, x.signedUrl]));
     },
     avatarUrl: p => p ? sb.storage.from('avatars').getPublicUrl(p).data.publicUrl : '',
@@ -74,7 +98,7 @@ function art(a, b, label) {
 }
 function demoDB() {
   const ago = h => new Date(Date.now() - h * 36e5).toISOString();
-  const T = { profiles: [], follows: [], blocks: [], posts: [], likes: [], saves: [], comments: [], messages: [], reports: [] };
+  const T = { profiles: [], follows: [], blocks: [], posts: [], likes: [], saves: [], comments: [], messages: [], reports: [], admins: [{ user_id: 'me' }], views: [], notifications: [], notes: [], chat_prefs: [], message_hides: [], signals: [] };
   const files = {};
   const person = (id, username, name, bio, extra) => T.profiles.push({ id, username, name, bio, link: '', avatar: '', is_private: false, comments_from: 'everyone', messages_from: 'everyone', hide_likes: false, created_at: ago(900), ...extra });
   person('u1', 'noor', 'نور', 'مصورة من بغداد');
@@ -82,7 +106,7 @@ function demoDB() {
   person('u3', 'sara', 'سارة', 'حساب خاص', { is_private: true });
   const post = (id, author, kind, src, caption, h, location = '') => {
     files[id] = src;
-    T.posts.push({ id, author, kind, media_path: id, media_type: 'image', caption, location, look: '', tags: tagsOf(caption), comments_off: false, archived: false, like_count: 3 + h, comment_count: 0, created_at: ago(h) });
+    T.posts.push({ id, author, kind, media_path: id, media_type: 'image', caption, location, look: '', tags: tagsOf(caption), comments_off: false, archived: false, view_count: 0, overlays: [], frame: {}, like_count: 3 + h, comment_count: 0, created_at: ago(h) });
   };
   post('p1', 'u1', 'post', art('#0a5bff', '#35c8ff', 'دجلة'), 'غروب على دجلة #بغداد #تصوير', 2, 'بغداد');
   post('p2', 'u2', 'post', art('#050f2e', '#7b4dff', 'قهوة'), 'صباح الخير #قهوة', 5);
@@ -111,7 +135,7 @@ function demoDB() {
     },
     async insert(t, row) {
       if (t === 'profiles' && T.profiles.some(p => p.username === row.username)) throw { code: '23505' };
-      const base = { profiles: { bio: '', link: '', avatar: '', is_private: false, comments_from: 'everyone', messages_from: 'everyone', hide_likes: false }, posts: { archived: false, like_count: 0, comment_count: 0 } }[t];
+      const base = { profiles: { bio: '', link: '', avatar: '', is_private: false, comments_from: 'everyone', messages_from: 'everyone', hide_likes: false }, posts: { archived: false, like_count: 0, comment_count: 0, view_count: 0, overlays: [], frame: {} }, messages: { kind: 'text', media_path: '', once: false, body: '' } }[t];
       T[t].push({ id: uid(), created_at: new Date().toISOString(), ...base, ...row });
       count(t, row, 1);
       if (t === 'blocks') T.follows = T.follows.filter(f => !([f.follower, f.following].includes(row.blocker) && [f.follower, f.following].includes(row.blocked)));
@@ -124,6 +148,18 @@ function demoDB() {
     async upload(bucket, path, blob) { files[path] = URL.createObjectURL(blob); return path; },
     async removeFiles(bucket, paths) { paths.forEach(p => delete files[p]); },
     async urls(paths) { return Object.fromEntries(paths.map(p => [p, files[p]])); },
+    async upsert(t, row, on, ignore) {
+      const keys = on.split(','), old = T[t].find(r => keys.every(k => r[k] === row[k]));
+      if (!old) { T[t].push({ created_at: new Date().toISOString(), ...row }); if (t === 'views') { const p = T.posts.find(x => x.id === row.post_id); if (p) p.view_count++; } }
+      else if (!ignore) Object.assign(old, row);
+    },
+    async rpc(fn, a = {}) {
+      if (fn === 'suggestions') return T.profiles.filter(p => p.id !== 'me' && !T.follows.some(f => f.follower === 'me' && f.following === p.id)).map(p => ({ id: p.id, mutual: 0 }));
+      if (fn === 'mark_read') T.messages.filter(m => m.recipient === 'me' && m.sender === a.other).forEach(m => m.read_at ||= new Date().toISOString());
+      if (fn === 'open_once') T.messages.find(m => m.id === a.msg).opened_at = new Date().toISOString();
+      if (fn === 'set_suspended') T.profiles.find(p => p.id === a.who).suspended = a.value;
+    },
+    subscribe() { return () => {}; },
     avatarUrl: p => files[p] || '',
     auth: {
       async user() { return user; },
@@ -142,5 +178,5 @@ function demoDB() {
 }
 
 function tagsOf(text) { return [...new Set((text.match(/#[\p{L}\p{N}_]+/gu) || []).map(t => t.slice(1).toLowerCase()))].slice(0, 30); }
-window.QFY = { db: live ? liveDB() : demoDB(), uid, tagsOf };
+window.QFY = { db: live ? liveDB() : demoDB(), uid, tagsOf, accounts, ice: cfg.ice };
 })();
