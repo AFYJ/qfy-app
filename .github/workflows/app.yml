@@ -16,7 +16,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - name: Generate Android project
-        run: flutter create --platforms=android --org app.qfy --project-name qfy . && rm -rf test analysis_options.yaml && python3 patch.py
+        run: flutter create --platforms=android --org app.qfy --project-name qfy . && rm -rf test analysis_options.yaml && ls android/gradle && cat android/gradle/gradle-daemon-jvm.properties 2>/dev/null; python3 patch.py && tail -4 android/build.gradle.kts
       - name: Analyze and build
         env: { KEY: '${{ secrets.KEYSTORE_BASE64 }}', KEYSTORE_PASSWORD: '${{ secrets.KEYSTORE_PASSWORD }}' }
         run: |

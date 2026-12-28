@@ -40,3 +40,10 @@ g.write_text(s)
 # أداة lint الخاصة بأندرويد تنهار أحياناً داخل الإضافات؛ لا نحتاجها لإنتاج الملف
 with open('android/build.gradle.kts', 'a') as f:
     f.write('\ngradle.taskGraph.whenReady { allTasks.filter { it.name.startsWith("lintVital") }.forEach { it.enabled = false } }\n')
+
+# lint يحتاج Java 21: نثبّت إصدار Java الذي تعمل عليه Gradle
+import os
+pathlib.Path('android/gradle/gradle-daemon-jvm.properties').unlink(missing_ok=True)
+if os.environ.get('JAVA_HOME'):
+    with open('android/gradle.properties', 'a') as f:
+        f.write(f"\norg.gradle.java.home={os.environ['JAVA_HOME']}\n")
