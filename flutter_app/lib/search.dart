@@ -1,0 +1,74 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'data.dart';
+import 'profile.dart';
+import 'widgets.dart';
+
+class SearchScreen extends StatefulWidget {
+  const SearchScreen({super.key});
+
+  @override
+  State<SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends State<SearchScreen> {
+  Timer? wait;
+  String query = '';
+  List<Row> people = [], posts = [];
+
+  @override
+  void initState() {
+    super.initState();
+    search('');
+  }
+
+  @override
+  void dispose() {
+    wait?.cancel();
+    super.dispose();
+  }
+
+  Future<void> search(String text) async {
+    query = text;
+    final q = text.replaceAll(RegExp(r'[,()%*\\#@"]'), '').trim().toLowerCase();
+    final hashtag = text.trim().startsWith('#');
+    await attempt(context, () async {
+      var found = sb.from('posts').select(postColumns).inFilter('kind', ['post', 'reel']).eq('archived', false);
+      if (hashtag && q.isNotEmpty) {
+        found = found.contains('tags', [q]);
+      } else if (q.isNotEmpty) {
+        found = found.ilike('caption', '%$q%');
+      }
+      final p = await found.order('created_at', ascending: false).limit(30);
+      final u = q.isEmpty || hashtag ? <Row>[] : await sb.from('profiles').select().or('username.ilike.%$q%,name.ilike.%$q%').limit(20);
+      if (!mounted || query != text) return;
+      setState(() {
+        posts = p;
+        people = u;
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          title: TextField(
+            decoration: const InputDecoration(hintText: 'ابحث عن حساب أو #هاشتاك أو منشور', border: InputBorder.none),
+            onChanged: (v) {
+              wait?.cancel();
+              wait = Timer(const Duration(milliseconds: 350), () => search(v));
+            },
+          ),
+        ),
+        body: RefreshIndicator(
+          onRefresh: () => search(query),
+          child: CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
+            SliverList.list(children: [
+              for (final u in people)
+                ListTile(leading: Avatar(u), title: Text(u['username'] as String), subtitle: Text(u['name'] as String), onTap: () => openProfile(context, u['id'] as String)),
+            ]),
+            PostGrid(posts),
+          ]),
+        ),
+      );
+}
