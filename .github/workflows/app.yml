@@ -21,8 +21,19 @@ jobs:
         env: { KEY: '${{ secrets.KEYSTORE_BASE64 }}', KEYSTORE_PASSWORD: '${{ secrets.KEYSTORE_PASSWORD }}' }
         run: |
           set -o pipefail
-          if [ -n "$KEY" ]; then echo "$KEY" | base64 -d > "$RUNNER_TEMP/qfy.jks"; export KEYSTORE_FILE="$RUNNER_TEMP/qfy.jks"; fi
+          : > "$RUNNER_TEMP/build.log"
+          bad=""
+          if [ -n "$KEY" ]; then
+            # نتجاهل المسافات والأسطر وعلامات اتجاه الكتابة التي قد تأتي مع اللصق
+            clean=$(printf '%s' "$KEY" | sed 's/\xe2\x80[\x8e\x8f\xaa-\xae]//g; s/\xe2\x81[\xa6-\xa9]//g' | tr -d ' \r\n\t')
+            if printf '%s' "$clean" | base64 -d > "$RUNNER_TEMP/qfy.jks" 2>/dev/null && openssl pkcs12 -in "$RUNNER_TEMP/qfy.jks" -passin env:KEYSTORE_PASSWORD -noout 2>/dev/null; then
+              export KEYSTORE_FILE="$RUNNER_TEMP/qfy.jks"
+            else
+              bad=1
+            fi
+          fi
           { flutter pub get && flutter analyze --no-fatal-infos --no-fatal-warnings && flutter build apk --release --split-per-abi --build-number="$GITHUB_RUN_NUMBER"; } 2>&1 | tee "$RUNNER_TEMP/build.log"
+          if [ -n "$bad" ]; then echo "::error::KEYSTORE_BASE64 أو KEYSTORE_PASSWORD غير صحيح" | tee -a "$RUNNER_TEMP/build.log"; exit 1; fi
       - name: Publish download
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
