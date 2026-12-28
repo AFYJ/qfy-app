@@ -1,7 +1,12 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'activity.dart';
+import 'chat.dart';
 import 'data.dart';
+import 'media.dart';
 import 'profile.dart';
 import 'search.dart';
 import 'widgets.dart';
@@ -28,7 +33,7 @@ class _ShellState extends State<Shell> {
     ];
     return Scaffold(
       // تبقى الشاشات محفوظة فيكون التنقل فورياً
-      body: IndexedStack(index: tab, children: pages),
+      body: IndexedStack(index: tab, children: [for (var i = 0; i < pages.length; i++) TabActive(active: i == tab, child: pages[i])]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
@@ -145,12 +150,44 @@ class _FeedState extends State<Feed> {
   List<Json>? posts, stories;
   Json? me;
   bool failed = false;
+  int unreadMessages = 0, unreadNotes = 0;
+  late final List<RealtimeChannel> channels;
 
   @override
   void initState() {
     super.initState();
+    channels = [watch('messages', 'recipient', counts), watch('notifications', 'user_id', counts)];
     load();
+    counts();
   }
+
+  @override
+  void dispose() {
+    for (final c in channels) {
+      sb.removeChannel(c);
+    }
+    super.dispose();
+  }
+
+  Future<void> counts() async {
+    try {
+      final m = await sb.from('messages').select('id').eq('recipient', myId).isFilter('read_at', null);
+      final n = await sb.from('notifications').select('id').eq('user_id', myId).eq('read', false);
+      if (!mounted) return;
+      setState(() {
+        unreadMessages = m.length;
+        unreadNotes = n.length;
+      });
+    } catch (_) {}
+  }
+
+  Widget action(IconData icon, int count, Widget screen) => IconButton(
+        onPressed: () async {
+          await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+          await counts();
+        },
+        icon: Badge(isLabelVisible: count > 0, label: Text('$count'), child: Icon(icon)),
+      );
 
   Future<void> load() async {
     try {
@@ -193,7 +230,13 @@ class _FeedState extends State<Feed> {
           ),
         );
     return Scaffold(
-      appBar: AppBar(title: const Text('QFY', textDirection: TextDirection.ltr, style: TextStyle(fontWeight: FontWeight.w800))),
+      appBar: AppBar(
+        title: const Text('QFY', textDirection: TextDirection.ltr, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 26, letterSpacing: 1)),
+        actions: [
+          action(Icons.favorite_border, unreadNotes, const Activity()),
+          action(Icons.send_outlined, unreadMessages, const Inbox()),
+        ],
+      ),
       body: posts == null
           ? Center(child: failed ? FilledButton(onPressed: load, child: const Text('إعادة المحاولة')) : const CircularProgressIndicator())
           : RefreshIndicator(
@@ -243,6 +286,7 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
   }
 
   void show() {
+    timer.duration = const Duration(seconds: 8);
     timer.forward(from: 0);
     final s = widget.stories[index];
     if (s['author'] != myId) {
@@ -273,6 +317,7 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
     final width = MediaQuery.of(context).size.width;
     return Scaffold(
       backgroundColor: Colors.black,
+      appBar: AppBar(toolbarHeight: 0, backgroundColor: Colors.black, systemOverlayStyle: SystemUiOverlayStyle.light),
       body: SafeArea(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -280,7 +325,14 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
           onLongPressStart: (_) => timer.stop(),
           onLongPressEnd: (_) => timer.forward(),
           child: Stack(children: [
-            Positioned.fill(child: IgnorePointer(child: Media(s, key: ValueKey(s['id']), fit: BoxFit.contain, autoplay: true))),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Media(s, key: ValueKey(s['id']), fit: BoxFit.contain, onDuration: (d) {
+                  timer.duration = d;
+                  timer.forward(from: 0);
+                }),
+              ),
+            ),
             Column(children: [
               AnimatedBuilder(animation: timer, builder: (_, __) => LinearProgressIndicator(value: (index + timer.value) / widget.stories.length, minHeight: 3)),
               ListTile(
@@ -307,37 +359,120 @@ class Reels extends StatefulWidget {
 }
 
 class _ReelsState extends State<Reels> {
-  late final Future<List<Json>> list = sb.from('posts').select(postColumns).eq('kind', 'reel').eq('archived', false).order('created_at', ascending: false).limit(30);
+  late Future<List<Json>> list = load();
+
+  Future<List<Json>> load() =>
+      sb.from('posts').select(postColumns).eq('kind', 'reel').eq('archived', false).order('created_at', ascending: false).limit(30);
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-        color: Colors.black,
-        child: FutureBuilder<List<Json>>(
-          future: list,
-          builder: (context, s) {
-            if (s.hasError) return Center(child: Text(errorText(s.error!), style: const TextStyle(color: Colors.white)));
-            if (!s.hasData) return const Center(child: CircularProgressIndicator());
-            if (s.data!.isEmpty) return const Center(child: Text('لا توجد مقاطع بعد', style: TextStyle(color: Colors.white)));
-            return PageView(scrollDirection: Axis.vertical, children: [
-              for (final p in s.data!)
-                Stack(fit: StackFit.expand, children: [
-                  Media(p, key: ValueKey(p['id']), autoplay: true),
-                  Positioned(
-                    bottom: 16,
-                    right: 16,
-                    left: 16,
-                    child: GestureDetector(
-                      onTap: () => openProfile(context, p['author'] as String),
-                      child: Row(children: [
-                        Avatar(p['profile'] as Json, size: 36),
-                        const SizedBox(width: 8),
-                        Expanded(child: Text('${(p['profile'] as Json)['username']}\n${p['caption']}', maxLines: 3, style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)]))),
-                      ]),
-                    ),
-                  ),
-                ]),
-            ]);
-          },
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: ColoredBox(
+          color: Colors.black,
+          child: SafeArea(
+            bottom: false,
+            child: FutureBuilder<List<Json>>(
+              future: list,
+              builder: (context, s) {
+                if (s.hasError) return Center(child: Text(errorText(s.error!), style: const TextStyle(color: Colors.white)));
+                if (!s.hasData) return const Center(child: CircularProgressIndicator());
+                if (s.data!.isEmpty) return const Center(child: Text('لا توجد مقاطع بعد', style: TextStyle(color: Colors.white)));
+                return PageView(scrollDirection: Axis.vertical, children: [
+                  for (final p in s.data!) ReelPage(p, key: ValueKey(p['id']), onChanged: () => setState(() => list = load())),
+                ]);
+              },
+            ),
+          ),
         ),
       );
+}
+
+class ReelPage extends StatefulWidget {
+  const ReelPage(this.post, {super.key, required this.onChanged});
+  final Json post;
+  final VoidCallback onChanged;
+
+  @override
+  State<ReelPage> createState() => _ReelPageState();
+}
+
+class _ReelPageState extends State<ReelPage> with Likes<ReelPage> {
+  @override
+  Json get post => widget.post;
+  bool wide = false;
+  bool? following;
+
+  @override
+  void initState() {
+    super.initState();
+    if (post['author'] != myId) {
+      sb.from('follows').select().eq('follower', myId).eq('following', post['author'] as String).maybeSingle().then((r) {
+        if (mounted) setState(() => following = r != null);
+      }).catchError((Object _) {});
+    }
+  }
+
+  Future<void> follow() async {
+    final author = post['profile'] as Json;
+    final ok = await attempt(context, () => sb.from('follows').insert({
+          'follower': myId,
+          'following': post['author'],
+          'status': author['is_private'] == true ? 'pending' : 'active',
+        }));
+    if (ok && mounted) setState(() => following = true);
+  }
+
+  Widget side(IconData icon, String label, VoidCallback onTap, [Color color = Colors.white]) => Column(children: [
+        IconButton(onPressed: onTap, icon: Icon(icon, color: color, size: 30, shadows: const [Shadow(blurRadius: 8)])),
+        if (label.isNotEmpty) Text(label, style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)])),
+        const SizedBox(height: 6),
+      ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final author = post['profile'] as Json;
+    final caption = post['caption'] as String;
+    return Stack(fit: StackFit.expand, children: [
+      GestureDetector(
+        onDoubleTap: () {
+          if (!liked) like();
+        },
+        child: Media(post, fit: wide ? BoxFit.contain : BoxFit.cover, onRatio: (r) {
+          if (mounted && wide != (r > .8)) setState(() => wide = r > .8);
+        }),
+      ),
+      Positioned(
+        left: 6,
+        bottom: 24,
+        child: Column(children: [
+          side(liked ? Icons.favorite : Icons.favorite_border, hideLikes ? '' : '$likes', like, liked ? const Color(0xFFFF2D55) : Colors.white),
+          side(Icons.mode_comment_outlined, '${post['comment_count']}', () => openComments(context, post)),
+          side(Icons.send_outlined, '', () => sharePost(context, post)),
+          const MuteButton(),
+          PopupMenuButton<String>(
+            iconColor: Colors.white,
+            onSelected: (v) => postAction(context, post, v, widget.onChanged),
+            itemBuilder: (_) => postMenu(post),
+          ),
+        ]),
+      ),
+      Positioned(
+        bottom: 24,
+        right: 12,
+        left: 76,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            GestureDetector(onTap: () => openProfile(context, post['author'] as String), child: Avatar(author, size: 36)),
+            const SizedBox(width: 8),
+            Flexible(child: Text(author['username'] as String, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 6)]))),
+            if (following == false) ...[
+              const SizedBox(width: 10),
+              OutlinedButton(onPressed: follow, style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white70)), child: const Text('متابعة')),
+            ],
+          ]),
+          if (caption.isNotEmpty) Text(caption, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)])),
+        ]),
+      ),
+    ]);
+  }
 }

@@ -47,3 +47,46 @@ pathlib.Path('android/gradle/gradle-daemon-jvm.properties').unlink(missing_ok=Tr
 if os.environ.get('JAVA_HOME'):
     with open('android/gradle.properties', 'a') as f:
         f.write(f"\norg.gradle.java.home={os.environ['JAVA_HOME']}\n")
+
+# صورة مصغّرة للفيديو من أندرويد مباشرة دون إضافة خارجية
+main = next(pathlib.Path('android/app/src/main/kotlin').rglob('MainActivity.kt'))
+package = main.read_text().splitlines()[0]
+main.write_text(package + '''
+
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
+
+class MainActivity : FlutterActivity() {
+    private val pool = Executors.newFixedThreadPool(2)
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qfy/thumb").setMethodCallHandler { call, result ->
+            val url = call.arguments as String
+            pool.execute {
+                var bytes: ByteArray? = null
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(url, HashMap<String, String>())
+                    retriever.getFrameAtTime(0)?.let { frame ->
+                        val width = 360
+                        val height = frame.height * width / frame.width
+                        val out = ByteArrayOutputStream()
+                        Bitmap.createScaledBitmap(frame, width, height, true).compress(Bitmap.CompressFormat.JPEG, 75, out)
+                        bytes = out.toByteArray()
+                    }
+                } catch (e: Exception) {
+                } finally {
+                    retriever.release()
+                }
+                runOnUiThread { result.success(bytes) }
+            }
+        }
+    }
+}
+''')

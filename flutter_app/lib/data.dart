@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -13,13 +14,56 @@ const postColumns = '*, profile:profiles!posts_author_fkey(*)';
 
 final _links = <String, ({String url, DateTime until})>{};
 
-Future<String> mediaUrl(String path) async {
-  final hit = _links[path];
+Future<String> mediaUrl(String path, [String bucket = 'media']) async {
+  final key = '$bucket/$path';
+  final hit = _links[key];
   if (hit != null && hit.until.isAfter(DateTime.now())) return hit.url;
-  final url = await sb.storage.from('media').createSignedUrl(path, 21600);
-  _links[path] = (url: url, until: DateTime.now().add(const Duration(hours: 5)));
+  final url = await sb.storage.from(bucket).createSignedUrl(path, 21600);
+  _links[key] = (url: url, until: DateTime.now().add(const Duration(hours: 5)));
   return url;
 }
+
+const _thumbChannel = MethodChannel('qfy/thumb');
+final _thumbs = <String, Future<Uint8List?>>{};
+
+Future<Uint8List?> videoThumb(String path) => _thumbs.putIfAbsent(path, () async {
+      try {
+        return await _thumbChannel.invokeMethod<Uint8List>('get', await mediaUrl(path));
+      } catch (_) {
+        _thumbs.remove(path);
+        return null;
+      }
+    });
+
+/// رفع ملف وإرساله في محادثة
+Future<void> sendMessage(String to,
+    {String kind = 'text', String body = '', File? file, String? postId, String? replyTo, bool once = false}) async {
+  var path = '';
+  if (file != null) {
+    final video = kind == 'video';
+    path = '$myId/${newId()}.${video ? 'mp4' : 'jpg'}';
+    await sb.storage.from('chat').upload(path, file, fileOptions: FileOptions(contentType: video ? 'video/mp4' : 'image/jpeg'));
+  }
+  await sb.from('messages').insert({
+    'sender': myId,
+    'recipient': to,
+    'kind': kind,
+    'body': body,
+    'media_path': path,
+    if (postId != null) 'post_id': postId,
+    if (replyTo != null) 'reply_to': replyTo,
+    'once': once,
+  });
+}
+
+String messagePreview(Json m) => switch (m['kind'] as String) {
+      'image' => '📷 صورة',
+      'video' => '🎬 فيديو',
+      'audio' => '🎤 رسالة صوتية',
+      'post' => '↗ منشور',
+      'call' => '📞 ${m['body']}',
+      _ => m['body'] as String,
+    };
 
 String avatarUrl(String path) => sb.storage.from('avatars').getPublicUrl(path);
 

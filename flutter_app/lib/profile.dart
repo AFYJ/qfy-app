@@ -2,7 +2,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'chat.dart';
 import 'data.dart';
+import 'media.dart';
 import 'widgets.dart';
 
 class PostGrid extends StatelessWidget {
@@ -24,9 +26,7 @@ class PostGrid extends StatelessWidget {
                   body: ListView(children: [PostCard(p, onChanged: () => Navigator.pop(context))]),
                 ),
               )),
-              child: p['media_type'] == 'video'
-                  ? const ColoredBox(color: Color(0xFF050F2E), child: Icon(Icons.play_arrow, color: Colors.white, size: 40))
-                  : Media(p),
+              child: Thumb(p),
             ),
         ],
       );
@@ -46,6 +46,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int followers = 0, following = 0;
   String? state;
   bool failed = false;
+  bool reels = false;
 
   bool get mine => widget.userId == myId;
 
@@ -133,12 +134,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 if ((p['bio'] as String).isNotEmpty) Text(p['bio'] as String),
                 const SizedBox(height: 10),
                 if (!mine)
-                  FilledButton(onPressed: follow, child: Text(state == 'active' ? 'إلغاء المتابعة' : state == 'pending' ? 'إلغاء الطلب' : 'متابعة')),
+                  Row(children: [
+                    Expanded(child: FilledButton(onPressed: follow, child: Text(state == 'active' ? 'إلغاء المتابعة' : state == 'pending' ? 'إلغاء الطلب' : 'متابعة'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: OutlinedButton(onPressed: () => openChat(context, p), child: const Text('رسالة'))),
+                  ]),
+                const SizedBox(height: 8),
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: false, icon: Icon(Icons.grid_on), label: Text('المنشورات')),
+                    ButtonSegment(value: true, icon: Icon(Icons.smart_display_outlined), label: Text('المقاطع')),
+                  ],
+                  selected: {reels},
+                  onSelectionChanged: (v) => setState(() => reels = v.first),
+                ),
                 if (locked) const Padding(padding: EdgeInsets.all(30), child: Text('هذا الحساب خاص. تابعه لترى منشوراته', textAlign: TextAlign.center)),
               ]),
             ),
           ),
-          PostGrid(locked ? const [] : posts),
+          PostGrid(locked ? const [] : [for (final x in posts) if ((x['kind'] == 'reel') == reels) x]),
         ]),
       ),
     );

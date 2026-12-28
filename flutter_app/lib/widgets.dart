@@ -1,7 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:video_player/video_player.dart';
 import 'data.dart';
+import 'media.dart';
+import 'chat.dart';
 import 'profile.dart';
 
 class Avatar extends StatelessWidget {
@@ -42,86 +43,62 @@ class Avatar extends StatelessWidget {
 void openProfile(BuildContext context, String id) =>
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProfileScreen(userId: id)));
 
-/// صورة أو فيديو من التخزين الخاص. المسار هو مفتاح الذاكرة فلا يُعاد التنزيل
-class Media extends StatefulWidget {
-  const Media(this.post, {super.key, this.fit = BoxFit.cover, this.autoplay = false});
-  final Json post;
-  final BoxFit fit;
-  final bool autoplay;
+/// الإعجاب المشترك بين المنشور والمقطع: يتغير القلب فوراً ويُلغى إن فشل الحفظ
+mixin Likes<T extends StatefulWidget> on State<T> {
+  Json get post;
+  bool liked = false;
+  late int likes = post['like_count'] as int;
 
-  @override
-  State<Media> createState() => _MediaState();
-}
-
-class _MediaState extends State<Media> {
-  VideoPlayerController? video;
-  String? url;
-  bool failed = false;
-
-  bool get isVideo => widget.post['media_type'] == 'video';
+  bool get hideLikes => (post['profile'] as Json)['hide_likes'] == true && post['author'] != myId;
 
   @override
   void initState() {
     super.initState();
-    load();
+    sb.from('likes').select().eq('post_id', post['id'] as String).eq('user_id', myId).maybeSingle().then((r) {
+      if (mounted) setState(() => liked = r != null);
+    }).catchError((Object _) {});
   }
 
-  Future<void> load() async {
-    try {
-      final u = await mediaUrl(widget.post['media_path'] as String);
-      if (!mounted) return;
-      setState(() => url = u);
-      if (isVideo && widget.autoplay) await start();
-    } catch (_) {
-      if (mounted) setState(() => failed = true);
-    }
-  }
-
-  Future<void> start() async {
-    if (video != null || url == null) return;
-    final c = VideoPlayerController.networkUrl(Uri.parse(url!));
-    video = c;
-    await c.initialize();
-    if (!mounted) return;
-    await c.setLooping(true);
-    await c.play();
-    setState(() {});
-  }
-
-  Future<void> toggle() async {
-    final c = video;
-    if (c == null) return start();
-    c.value.isPlaying ? await c.pause() : await c.play();
-    if (mounted) setState(() {});
-  }
-
-  @override
-  void dispose() {
-    video?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (failed) return const Center(child: Icon(Icons.broken_image_outlined));
-    if (url == null) return const ColoredBox(color: Color(0x22000000));
-    if (!isVideo) {
-      return CachedNetworkImage(imageUrl: url!, cacheKey: widget.post['media_path'] as String, fit: widget.fit, width: double.infinity, height: double.infinity);
-    }
-    final c = video;
-    final ready = c != null && c.value.isInitialized;
-    return GestureDetector(
-      onTap: toggle,
-      child: ColoredBox(
-        color: Colors.black,
-        child: Stack(alignment: Alignment.center, children: [
-          if (ready) FittedBox(fit: widget.fit, clipBehavior: Clip.hardEdge, child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c))),
-          if (!ready || !c.value.isPlaying) const Icon(Icons.play_circle_fill, color: Colors.white70, size: 56),
-        ]),
-      ),
-    );
+  Future<void> like() async {
+    final on = !liked;
+    void show(bool v) => setState(() {
+          liked = v;
+          likes += v ? 1 : -1;
+        });
+    show(on);
+    final row = <String, Object>{'post_id': post['id'] as String, 'user_id': myId};
+    final ok = await attempt(context, () => on ? sb.from('likes').insert(row) : sb.from('likes').delete().match(row));
+    if (!ok && mounted) show(!on);
   }
 }
+
+void openComments(BuildContext context, Json post) => showModalBottomSheet<void>(
+    context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true, builder: (_) => Comments(post));
+
+void sharePost(BuildContext context, Json post) => showModalBottomSheet<void>(
+    context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true, builder: (_) => SharePost(post));
+
+Future<void> postAction(BuildContext context, Json p, String action, VoidCallback onChanged) async {
+  final ok = await attempt(context, () async {
+    if (action == 'delete') {
+      await sb.from('posts').delete().eq('id', p['id'] as String);
+      await sb.storage.from('media').remove([p['media_path'] as String]);
+    } else {
+      await sb.from('reports').insert({'reporter': myId, 'post_id': p['id'], 'reason': 'spam'});
+    }
+  });
+  if (ok && context.mounted) {
+    toast(context, action == 'delete' ? 'تم الحذف' : 'وصل بلاغك');
+    if (action == 'delete') onChanged();
+  }
+}
+
+List<PopupMenuEntry<String>> postMenu(Json p) => [
+      if (p['author'] == myId)
+        const PopupMenuItem(value: 'delete', child: Text('حذف'))
+      else
+        const PopupMenuItem(value: 'report', child: Text('إبلاغ')),
+    ];
 
 class PostCard extends StatefulWidget {
   const PostCard(this.post, {super.key, required this.onChanged});
@@ -132,83 +109,68 @@ class PostCard extends StatefulWidget {
   State<PostCard> createState() => _PostCardState();
 }
 
-class _PostCardState extends State<PostCard> {
-  bool liked = false;
-  late int likes = widget.post['like_count'] as int;
-
+class _PostCardState extends State<PostCard> with Likes<PostCard> {
   @override
-  void initState() {
-    super.initState();
-    sb.from('likes').select().eq('post_id', widget.post['id']).eq('user_id', myId).maybeSingle().then((r) {
-      if (mounted) setState(() => liked = r != null);
-    }).catchError((Object _) {});
-  }
-
-  /// يتغير القلب فوراً ويُلغى إن فشل الحفظ
-  Future<void> like() async {
-    final on = !liked;
-    void show(bool v) => setState(() {
-          liked = v;
-          likes += v ? 1 : -1;
-        });
-    show(on);
-    final row = <String, Object>{'post_id': widget.post['id'] as String, 'user_id': myId};
-    final ok = await attempt(context, () => on ? sb.from('likes').insert(row) : sb.from('likes').delete().match(row));
-    if (!ok && mounted) show(!on);
-  }
+  Json get post => widget.post;
+  double ratio = 4 / 5;
 
   @override
   Widget build(BuildContext context) {
     final p = widget.post;
     final author = p['profile'] as Json;
-    final mine = p['author'] == myId;
-    final hide = author['hide_likes'] == true && !mine;
+    final video = p['media_type'] == 'video';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       ListTile(
-        leading: Avatar(author),
-        title: Text(author['username'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
+        leading: Avatar(author, size: 36),
+        title: Text(author['username'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
         onTap: () => openProfile(context, p['author'] as String),
         trailing: PopupMenuButton<String>(
-          onSelected: (v) async {
-            final ok = await attempt(context, () async {
-              if (v == 'delete') {
-                await sb.from('posts').delete().eq('id', p['id']);
-                await sb.storage.from('media').remove([p['media_path'] as String]);
-              } else {
-                await sb.from('reports').insert({'reporter': myId, 'post_id': p['id'], 'reason': 'spam'});
-              }
-            });
-            if (ok && context.mounted) {
-              toast(context, v == 'delete' ? 'تم الحذف' : 'وصل بلاغك');
-              if (v == 'delete') widget.onChanged();
-            }
-          },
-          itemBuilder: (_) => [
-            if (mine) const PopupMenuItem(value: 'delete', child: Text('حذف')) else const PopupMenuItem(value: 'report', child: Text('إبلاغ')),
-          ],
+          onSelected: (v) => postAction(context, p, v, widget.onChanged),
+          itemBuilder: (_) => postMenu(p),
         ),
       ),
       GestureDetector(
         onDoubleTap: () {
           if (!liked) like();
         },
-        child: AspectRatio(aspectRatio: p['media_type'] == 'video' ? 4 / 5 : 1, child: Media(p, key: ValueKey(p['id']))),
+        child: AspectRatio(
+          aspectRatio: ratio,
+          child: Stack(fit: StackFit.expand, children: [
+            Media(p, key: ValueKey(p['id']), onRatio: (r) {
+              final next = r.clamp(.8, 1.91).toDouble();
+              if (mounted && (next - ratio).abs() > .01) setState(() => ratio = next);
+            }),
+            if (video) const Positioned(left: 8, bottom: 14, child: MuteButton()),
+          ]),
+        ),
       ),
       Row(children: [
         IconButton(onPressed: like, icon: Icon(liked ? Icons.favorite : Icons.favorite_border, color: liked ? const Color(0xFFFF2D55) : null)),
-        Text(hide ? '' : '$likes'),
-        const SizedBox(width: 8),
-        IconButton(
-          onPressed: () => showModalBottomSheet<void>(context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => Comments(p)),
-          icon: const Icon(Icons.mode_comment_outlined),
-        ),
+        if (!hideLikes) Text('$likes'),
+        IconButton(onPressed: () => openComments(context, p), icon: const Icon(Icons.mode_comment_outlined)),
         Text('${p['comment_count']}'),
+        IconButton(onPressed: () => sharePost(context, p), icon: const Icon(Icons.send_outlined)),
       ]),
       if ((p['caption'] as String).isNotEmpty)
         Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text('${author['username']}  ${p['caption']}')),
-      const Divider(),
+      const SizedBox(height: 12),
     ]);
   }
+}
+
+class MuteButton extends StatelessWidget {
+  const MuteButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+        valueListenable: muted,
+        builder: (_, m, __) => IconButton.filled(
+          style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+          iconSize: 18,
+          onPressed: () => muted.value = !m,
+          icon: Icon(m ? Icons.volume_off : Icons.volume_up),
+        ),
+      );
 }
 
 class Comments extends StatefulWidget {

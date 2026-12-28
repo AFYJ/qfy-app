@@ -22,6 +22,9 @@ ThemeData theme(Brightness b) => ThemeData(
       useMaterial3: true,
       colorScheme: ColorScheme.fromSeed(seedColor: blue, brightness: b),
       scaffoldBackgroundColor: b == Brightness.light ? Colors.white : navy,
+      appBarTheme: AppBarTheme(backgroundColor: b == Brightness.light ? Colors.white : navy, surfaceTintColor: Colors.transparent, scrolledUnderElevation: 0),
+      navigationBarTheme: NavigationBarThemeData(height: 58, backgroundColor: b == Brightness.light ? Colors.white : navy, indicatorColor: Colors.transparent),
+      bottomSheetTheme: BottomSheetThemeData(backgroundColor: b == Brightness.light ? Colors.white : const Color(0xFF0D1838)),
     );
 
 class QfyApp extends StatelessWidget {
