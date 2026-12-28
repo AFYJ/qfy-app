@@ -42,7 +42,7 @@ media = (p, cls = 'media', attrs = 'playsinline loop muted preload="metadata"') 
   const f = p.frame || {}, r = f.r ? clamp(f.r, .3, 2.5) : 0, video = p.media_type === 'video';
   const inner = video
     ? `<video src="${esc(p.url)}" ${attrs} style="filter:${safeLook(p.look)};object-fit:${f.fit === 'contain' ? 'contain' : 'cover'};object-position:${50 - clamp(f.x, -100, 100) / 2}% ${50 - clamp(f.y, -100, 100) / 2}%;transform:scale(${clamp(f.z || 1, 1, 3)})"></video>`
-    : `<img src="${esc(p.url)}" alt="${esc(p.caption || 'صورة منشورة')}">`;
+    : `<img loading="lazy" decoding="async" src="${esc(p.url)}" alt="${esc(p.caption || 'صورة منشورة')}">`;
   const over = video && Array.isArray(p.overlays) ? p.overlays.slice(0, 15).map(o => overlaySpan(o)).join('') : '';
   return `<div class="frame ${cls} ${r ? '' : 'free'}" ${r ? `style="--r:${r}"` : ''}>${inner}${over}</div>`;
 };
@@ -56,7 +56,7 @@ card = p => { const a = who(p.author); return `<article class="post" data-view="
   <div class="acts">${actBtns(p)}<span class="grow"></span>${p.view_count ? `<span class="mute row">${icon('eye')}${p.view_count}</span>` : ''}<button class="ib ${p.saved ? 'saved' : ''}" data-act="save" data-id="${p.id}" aria-label="حفظ">${icon('save')}</button></div>
   <div class="cap">${uname(a)} ${rich(p.caption)}</div>
   <div class="cap mute">${new Date(p.created_at).toLocaleDateString('ar-IQ', { day: 'numeric', month: 'long' })}</div></article>`; };
-grid = list => list.length ? `<div class="grid">${list.map(p => `<button data-act="open" data-id="${p.id}" aria-label="فتح المنشور">${p.media_type === 'video' ? `<video src="${esc(p.url)}#t=0.1" muted preload="metadata"></video>` : `<img src="${esc(p.url)}" alt="">`}<i>${p.kind === 'reel' ? '▶ ' + (p.view_count || 0) : p.media_type === 'video' ? '▶' : ''}</i></button>`).join('')}</div>` : empty('لا توجد منشورات هنا بعد');
+grid = list => list.length ? `<div class="grid">${list.map(p => `<button data-act="open" data-id="${p.id}" aria-label="فتح المنشور">${p.media_type === 'video' ? `<video src="${esc(p.url)}#t=0.1" muted preload="metadata"></video>` : `<img loading="lazy" decoding="async" src="${esc(p.url)}" alt="">`}<i>${p.kind === 'reel' ? '▶ ' + (p.view_count || 0) : p.media_type === 'video' ? '▶' : ''}</i></button>`).join('')}</div>` : empty('لا توجد منشورات هنا بعد');
 
 const followBtn = p => !me || p.id === me.id ? '' : `<button class="btn small ${myFollows[p.id] ? 'alt' : ''}" data-act="follow" data-id="${p.id}">${myFollows[p.id] === 'active' ? 'تتابعه' : myFollows[p.id] === 'pending' ? 'تم الطلب' : 'متابعة'}</button>`;
 userRow = (p, end = '') => `<div class="item">${av(p)}<button class="row grow" data-act="user" data-id="${p.id}"><span>${uname(p)}<br><span class="mute">${esc(p.name)}</span></span></button>${end || followBtn(p)}</div>`;
@@ -71,9 +71,9 @@ const badge = n => n ? `<span class="count">${n > 99 ? '99+' : n}</span>` : '';
 
 screens.home = async () => {
   const ids = [...await followingIds(), me.id];
-  const feed = await posts({ in: { author: ids, kind: ['post', 'reel'] } });
+  const [feed, sug] = await Promise.all([posts({ in: { author: ids, kind: ['post', 'reel'] }, limit: 30 }), suggestions()]);
   const ring = (id, label) => `<button class="story" data-act="story" data-id="${id}"><span class="ring big ${storyMap[id] ? (storyMap[id].every(s => seen.has(s.id)) ? 'seen' : '') : 'none'}">${av(who(id), '', true)}</span><span>${label}</span></button>`;
-  const cards = feed.map(card), sug = await suggestions();
+  const cards = feed.map(card);
   cards.splice(Math.min(2, cards.length), 0, sug);
   return `<header class="top"><div class="brand"><img src="icons/icon-192.png" alt=""><b>QFY</b></div>
     <button class="ib" data-act="go" data-to="activity" aria-label="النشاط">${icon('heart')}${badge(unread.n)}</button>
@@ -182,7 +182,21 @@ function observe() {
   app.querySelectorAll('[data-view]').forEach(el => watcher.observe(el));
 }
 const baseRender = render;
-render = async keep => { try { await loadStories(); } catch (e) { console.error(e); } document.body.classList.toggle('chatting', view.name === 'chat'); await baseRender(keep); observe(); };
+let storiesAt = 0, storiesVersion = -1, storiesUser;
+async function refreshStories() {
+  const must = storiesUser !== me?.id || storiesVersion !== db.version;
+  if (!must && Date.now() - storiesAt < 30000) return;
+  storiesAt = Date.now(); storiesVersion = db.version; storiesUser = me?.id;
+  await loadStories().catch(console.error);
+}
+render = async keep => {
+  document.body.classList.toggle('chatting', view.name === 'chat');
+  document.body.classList.add('loading');
+  const saved = !keep && view.name !== 'chat' && snapshots.get(viewKey());
+  if (saved) { app.innerHTML = saved; app.dataset.page = saved; scrollTo(0, 0); }
+  try { await refreshStories(); await baseRender(keep || !!saved); observe(); }
+  finally { document.body.classList.remove('loading'); }
+};
 const baseClose = close;
 close = () => { stopCamera(); baseClose(); };
 
@@ -195,7 +209,7 @@ authScreen = mode => {
 const baseStart = start;
 let unsubscribe;
 start = async () => {
-  unsubscribe?.(); unsubscribe = null; me = null;
+  unsubscribe?.(); unsubscribe = null; me = null; db.clear(); snapshots.clear();
   await baseStart();
   if (me) { accounts.remember(me); unsubscribe = db.subscribe(me.id, onLive); db.select('signals', { eq: { recipient: me.id }, asc: true }).then(l => l.forEach(onSignal)).catch(() => {}); }
 };

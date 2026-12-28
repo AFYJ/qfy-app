@@ -240,14 +240,18 @@ async function results() {
 
 /* ---------- التنقل ---------- */
 let renderSeq = 0, reelWatch;
+const snapshots = new Map();
+const viewKey = () => [view.name, view.id, view.tab, view.to].join('|');
 async function render(keepScroll) {
   const seq = ++renderSeq, y = scrollY;
   try {
     const html = await screens[view.name]();
     if (seq !== renderSeq) return;
     const tabs = [['home', 'home', 'الرئيسية'], ['search', 'search', 'البحث'], ['create', 'plus', 'نشر'], ['reels', 'reel', 'المقاطع'], ['profile', 'user', 'ملفك']];
-    app.innerHTML = `<main>${html}</main><nav class="tabs">${tabs.map(([n, i, l]) => n === 'create' ? btn('create', i, l).replace('class="ib"', 'class="ib plus"') : `<button class="ib ${view.name === n && !view.id ? 'on' : ''}" data-act="tabnav" data-id="${n}" aria-label="${l}">${icon(i)}</button>`).join('')}</nav>`;
-    scrollTo(0, keepScroll ? y : 0);
+    const page = `<main>${html}</main><nav class="tabs">${tabs.map(([n, i, l]) => n === 'create' ? btn('create', i, l).replace('class="ib"', 'class="ib plus"') : `<button class="ib ${view.name === n && !view.id ? 'on' : ''}" data-act="tabnav" data-id="${n}" aria-label="${l}">${icon(i)}</button>`).join('')}</nav>`;
+    const same = app.dataset.page === page && app.firstElementChild?.tagName === 'MAIN';
+    if (!same) { app.innerHTML = page; app.dataset.page = page; snapshots.set(viewKey(), page); }
+    if (!same || !keepScroll) scrollTo(0, keepScroll ? y : 0);
     reelWatch?.disconnect();
     if (view.name === 'reels') {
       reelWatch = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? e.target.play().catch(() => {}) : e.target.pause()), { threshold: .6 });
@@ -349,13 +353,18 @@ const actions = {
   mute: (_, el) => { el.muted = !el.muted; },
   like: async (id, el) => {
     const p = shown[id], on = !p.liked;
-    if (on) await db.insert('likes', { post_id: id, user_id: me.id }); else await db.remove('likes', { post_id: id, user_id: me.id });
-    p.liked = on; p.like_count += on ? 1 : -1; el.classList.toggle('liked', on); el.setAttribute('aria-pressed', on); $('span', el).textContent = likeText(p);
+    const show = v => { p.liked = v; p.like_count += v ? 1 : -1; el.classList.toggle('liked', v); el.setAttribute('aria-pressed', v); $('span', el).textContent = likeText(p); };
+    show(on);
+    try { if (on) await db.insert('likes', { post_id: id, user_id: me.id }); else await db.remove('likes', { post_id: id, user_id: me.id }); }
+    catch (e) { show(!on); throw e; }
   },
   save: async (id, el) => {
     const p = shown[id], on = !p.saved;
-    if (on) await db.insert('saves', { post_id: id, user_id: me.id }); else await db.remove('saves', { post_id: id, user_id: me.id });
-    p.saved = on; el.classList.toggle('saved', on); toast(on ? 'تم الحفظ' : 'أُزيل من المحفوظات');
+    const show = v => { p.saved = v; el.classList.toggle('saved', v); };
+    show(on);
+    try { if (on) await db.insert('saves', { post_id: id, user_id: me.id }); else await db.remove('saves', { post_id: id, user_id: me.id }); }
+    catch (e) { show(!on); throw e; }
+    toast(on ? 'تم الحفظ' : 'أُزيل من المحفوظات');
   },
   comments: id => showComments(id),
   delComment: async (id, el) => { await db.remove('comments', { id }); shown[el.dataset.post].comment_count--; await showComments(el.dataset.post); },
@@ -390,7 +399,7 @@ const actions = {
   theme: () => theme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'),
   logout: async () => { await db.auth.signOut(); await start(); },
   logoutAll: async () => { await db.auth.signOut(true); await start(); },
-  mfaOn: async () => { const f = await db.auth.enroll(); sheet(`<h2>امسح الرمز بتطبيق المصادقة</h2><img src="${esc(f.qr)}" alt="رمز QR" style="width:200px;margin:auto;background:#fff"><p class="mute">أو أدخل المفتاح يدوياً: <span class="ltr">${esc(f.secret)}</span></p><form class="stack" data-form="enroll" data-id="${f.id}"><input class="field" name="code" inputmode="numeric" maxlength="6" required placeholder="الرمز المكون من 6 أرقام" aria-label="الرمز"><button class="btn">تفعيل</button></form>`); },
+  mfaOn: async () => { const f = await db.auth.enroll(); sheet(`<h2>امسح الرمز بتطبيق المصادقة</h2><img loading="lazy" decoding="async" src="${esc(f.qr)}" alt="رمز QR" style="width:200px;margin:auto;background:#fff"><p class="mute">أو أدخل المفتاح يدوياً: <span class="ltr">${esc(f.secret)}</span></p><form class="stack" data-form="enroll" data-id="${f.id}"><input class="field" name="code" inputmode="numeric" maxlength="6" required placeholder="الرمز المكون من 6 أرقام" aria-label="الرمز"><button class="btn">تفعيل</button></form>`); },
   mfaOff: () => confirmBox('سيصبح الدخول بكلمة المرور أو Google فقط.', 'إيقاف التحقق', async () => { await db.auth.unenroll((await db.auth.factor()).id); render(); }),
   export: async () => {
     if (!db.live) return toast('تنزيل البيانات يعمل بعد ربط الخادم');

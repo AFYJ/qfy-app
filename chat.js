@@ -57,11 +57,11 @@ async function messagesHTML(peer) {
     let body;
     if (m.once) body = mine ? `<span>${m.kind === 'video' ? 'فيديو' : 'صورة'} مؤقتة · ${m.opened_at ? 'فُتحت' : 'لم تُفتح بعد'}</span>`
       : m.opened_at ? '<span class="mute">وسائط مؤقتة تم فتحها</span>' : `<button class="btn small" data-act="openOnce" data-id="${m.id}">👁 عرض ${m.kind === 'video' ? 'الفيديو' : 'الصورة'} مرة واحدة</button>`;
-    else if (m.kind === 'image') body = `<img src="${url}" alt="صورة مرسلة">`;
+    else if (m.kind === 'image') body = `<img loading="lazy" decoding="async" src="${url}" alt="صورة مرسلة">`;
     else if (m.kind === 'video') body = `<video src="${url}" controls playsinline preload="metadata"></video>`;
     else if (m.kind === 'audio') body = `<audio src="${url}" controls preload="metadata"></audio>`;
     else if (m.kind === 'sticker') body = `<span class="big-sticker">${esc(m.body)}</span>`;
-    else if (m.kind === 'post') { const p = shared.find(x => x.id === m.post_id); body = (p ? `<button class="shared" data-act="${p.kind === 'story' ? 'openStory' : 'open'}" data-id="${p.id}">${p.media_type === 'video' ? `<video src="${esc(p.url)}#t=0.1" muted preload="metadata"></video>` : `<img src="${esc(p.url)}" alt="">`}<span class="ltr">${esc(who(p.author).username)}</span></button>` : '<span class="mute">المنشور غير متاح</span>') + (m.body ? `<div>${esc(m.body)}</div>` : ''); }
+    else if (m.kind === 'post') { const p = shared.find(x => x.id === m.post_id); body = (p ? `<button class="shared" data-act="${p.kind === 'story' ? 'openStory' : 'open'}" data-id="${p.id}">${p.media_type === 'video' ? `<video src="${esc(p.url)}#t=0.1" muted preload="metadata"></video>` : `<img loading="lazy" decoding="async" src="${esc(p.url)}" alt="">`}<span class="ltr">${esc(who(p.author).username)}</span></button>` : '<span class="mute">المنشور غير متاح</span>') + (m.body ? `<div>${esc(m.body)}</div>` : ''); }
     else if (m.kind === 'call') body = `<span>📞 ${esc(m.body)}</span>`;
     else body = esc(m.body);
     return `<div class="bubble ${mine ? 'me' : ''} ${m.kind}" data-act="msgMenu" data-id="${m.id}">${q ? `<div class="quote">${esc(String(preview(q)).slice(0, 60))}</div>` : ''}${body}<small>${timeOf(m)}${mine && m.read_at ? ' · شوهدت' : ''}</small></div>`;

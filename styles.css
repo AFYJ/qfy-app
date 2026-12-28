@@ -162,3 +162,10 @@ body.chatting nav.tabs{display:none}
 .call-head{display:flex;flex-direction:column;align-items:center;gap:8px;z-index:1;text-shadow:0 0 8px #000}
 .call-foot{display:flex;gap:12px;z-index:1}
 .modcard{border-bottom:8px solid var(--bg)}
+
+/* سلاسة الاستجابة */
+button,[data-act]{touch-action:manipulation;user-select:none}
+button:active,[role=button]:active,.item:active{opacity:.55}
+body.loading:before{content:'';position:fixed;top:0;left:0;height:3px;width:40%;background:var(--cyan);z-index:50;animation:slide .9s linear infinite}
+@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+.post{content-visibility:auto;contain-intrinsic-size:auto 560px}

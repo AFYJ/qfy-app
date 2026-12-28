@@ -51,7 +51,7 @@ function liveDB() {
     async insert(t, row) { ok(await sb.from(t).insert(row)); },
     async update(t, match, patch) { ok(await sb.from(t).update(patch).match(match)); },
     async remove(t, match) { ok(await sb.from(t).delete().match(match)); },
-    async upload(bucket, path, blob) { ok(await sb.storage.from(bucket).upload(path, blob, { contentType: blob.type.split(';')[0] })); return path; },
+    async upload(bucket, path, blob) { ok(await sb.storage.from(bucket).upload(path, blob, { contentType: blob.type.split(';')[0], cacheControl: '31536000' })); return path; },
     async removeFiles(bucket, paths) { if (paths.length) ok(await sb.storage.from(bucket).remove(paths)); },
     async upsert(t, row, onConflict, ignoreDuplicates = false) { ok(await sb.from(t).upsert(row, { onConflict, ignoreDuplicates })); },
     async rpc(fn, args) { return ok(await sb.rpc(fn, args)); },
@@ -178,5 +178,36 @@ function demoDB() {
 }
 
 function tagsOf(text) { return [...new Set((text.match(/#[\p{L}\p{N}_]+/gu) || []).map(t => t.slice(1).toLowerCase()))].slice(0, 30); }
-window.QFY = { db: live ? liveDB() : demoDB(), uid, tagsOf, accounts, ice: cfg.ice };
+/* تخزين مؤقت: يمنع تكرار الطلبات، ويُبقي رابط الصورة ثابتاً فلا يُعاد تنزيلها */
+function cached(raw) {
+  const reads = new Map(), URL_LIFE = 6 * 36e5;
+  let links = store('qfy-links') || {};
+  const db = { ...raw, version: 0, clear() { reads.clear(); this.version++; } };
+  db.select = (t, f = {}) => {
+    const key = JSON.stringify([t, f, accounts.active()], (k, v) => k === 'after' ? v.slice(0, 15) : v);
+    let hit = reads.get(key);
+    if (!hit || Date.now() - hit.at > 20000) {
+      hit = { at: Date.now(), data: raw.select(t, f) };
+      reads.set(key, hit); hit.data.catch(() => reads.delete(key));
+    }
+    return hit.data.then(rows => rows.map(r => ({ ...r })));
+  };
+  for (const name of ['insert', 'update', 'remove', 'upsert', 'rpc', 'removeFiles']) db[name] = async (...a) => {
+    try { return await raw[name](...a); } finally { if (a[0] !== 'views') db.clear(); }
+  };
+  db.subscribe = (me, on) => raw.subscribe(me, (...a) => { db.clear(); on(...a); });
+  db.urls = async (paths, bucket = 'media', seconds) => {
+    if (!raw.live || seconds) return raw.urls(paths, bucket, seconds);
+    const now = Date.now(), need = paths.filter(p => !(links[bucket + p]?.until > now));
+    if (need.length) {
+      const fresh = await raw.urls(need, bucket, URL_LIFE / 1000 + 600);
+      need.forEach(p => { if (fresh[p]) links[bucket + p] = { url: fresh[p], until: now + URL_LIFE }; });
+      links = Object.fromEntries(Object.entries(links).filter(([, v]) => v.until > now).slice(-600));
+      store('qfy-links', links);
+    }
+    return Object.fromEntries(paths.map(p => [p, links[bucket + p]?.url]));
+  };
+  return db;
+}
+window.QFY = { db: cached(live ? liveDB() : demoDB()), uid, tagsOf, accounts, ice: cfg.ice };
 })();
