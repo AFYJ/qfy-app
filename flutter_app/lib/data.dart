@@ -7,7 +7,7 @@ SupabaseClient get sb => Supabase.instance.client;
 String get myId => sb.auth.currentUser!.id;
 const redirect = 'app.qfy.social://login';
 
-typedef Row = Map<String, dynamic>;
+typedef Json = Map<String, dynamic>;
 
 const postColumns = '*, profile:profiles!posts_author_fkey(*)';
 

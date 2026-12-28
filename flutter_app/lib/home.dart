@@ -142,8 +142,8 @@ class Feed extends StatefulWidget {
 }
 
 class _FeedState extends State<Feed> {
-  List<Row>? posts, stories;
-  Row? me;
+  List<Json>? posts, stories;
+  Json? me;
   bool failed = false;
 
   @override
@@ -163,9 +163,9 @@ class _FeedState extends State<Feed> {
       ]);
       if (!mounted) return;
       setState(() {
-        posts = results[0] as List<Row>;
-        stories = results[1] as List<Row>;
-        me = results[2] as Row;
+        posts = results[0] as List<Json>;
+        stories = results[1] as List<Json>;
+        me = results[2] as Json;
         failed = false;
       });
     } catch (e) {
@@ -175,11 +175,11 @@ class _FeedState extends State<Feed> {
 
   @override
   Widget build(BuildContext context) {
-    final byAuthor = <String, List<Row>>{};
-    for (final s in stories ?? <Row>[]) {
+    final byAuthor = <String, List<Json>>{};
+    for (final s in stories ?? <Json>[]) {
       byAuthor.putIfAbsent(s['author'] as String, () => []).add(s);
     }
-    Widget bubble(Row profile, String label, List<Row>? list) => GestureDetector(
+    Widget bubble(Json profile, String label, List<Json>? list) => GestureDetector(
           onTap: list == null
               ? widget.onCreateStory
               : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => StoryViewer(list))),
@@ -208,7 +208,7 @@ class _FeedState extends State<Feed> {
                       child: ListView(scrollDirection: Axis.horizontal, children: [
                         bubble(me!, byAuthor[myId] == null ? 'أضف قصة' : 'قصتك', byAuthor[myId]),
                         for (final e in byAuthor.entries)
-                          if (e.key != myId) bubble(e.value.first['profile'] as Row, (e.value.first['profile'] as Row)['username'] as String, e.value),
+                          if (e.key != myId) bubble(e.value.first['profile'] as Json, (e.value.first['profile'] as Json)['username'] as String, e.value),
                       ]),
                     ),
                     const Divider(height: 1),
@@ -223,7 +223,7 @@ class _FeedState extends State<Feed> {
 
 class StoryViewer extends StatefulWidget {
   const StoryViewer(this.stories, {super.key});
-  final List<Row> stories;
+  final List<Json> stories;
 
   @override
   State<StoryViewer> createState() => _StoryViewerState();
@@ -269,7 +269,7 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     final s = widget.stories[index];
-    final author = s['profile'] as Row;
+    final author = s['profile'] as Json;
     final width = MediaQuery.of(context).size.width;
     return Scaffold(
       backgroundColor: Colors.black,
@@ -307,12 +307,12 @@ class Reels extends StatefulWidget {
 }
 
 class _ReelsState extends State<Reels> {
-  late final Future<List<Row>> list = sb.from('posts').select(postColumns).eq('kind', 'reel').eq('archived', false).order('created_at', ascending: false).limit(30);
+  late final Future<List<Json>> list = sb.from('posts').select(postColumns).eq('kind', 'reel').eq('archived', false).order('created_at', ascending: false).limit(30);
 
   @override
   Widget build(BuildContext context) => ColoredBox(
         color: Colors.black,
-        child: FutureBuilder<List<Row>>(
+        child: FutureBuilder<List<Json>>(
           future: list,
           builder: (context, s) {
             if (s.hasError) return Center(child: Text(errorText(s.error!), style: const TextStyle(color: Colors.white)));
@@ -329,9 +329,9 @@ class _ReelsState extends State<Reels> {
                     child: GestureDetector(
                       onTap: () => openProfile(context, p['author'] as String),
                       child: Row(children: [
-                        Avatar(p['profile'] as Row, size: 36),
+                        Avatar(p['profile'] as Json, size: 36),
                         const SizedBox(width: 8),
-                        Expanded(child: Text('${(p['profile'] as Row)['username']}\n${p['caption']}', maxLines: 3, style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)]))),
+                        Expanded(child: Text('${(p['profile'] as Json)['username']}\n${p['caption']}', maxLines: 3, style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)]))),
                       ]),
                     ),
                   ),

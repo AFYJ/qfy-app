@@ -6,7 +6,7 @@ import 'profile.dart';
 
 class Avatar extends StatelessWidget {
   const Avatar(this.profile, {super.key, this.size = 40, this.ring = false});
-  final Row profile;
+  final Json profile;
   final double size;
   final bool ring;
 
@@ -45,7 +45,7 @@ void openProfile(BuildContext context, String id) =>
 /// صورة أو فيديو من التخزين الخاص. المسار هو مفتاح الذاكرة فلا يُعاد التنزيل
 class Media extends StatefulWidget {
   const Media(this.post, {super.key, this.fit = BoxFit.cover, this.autoplay = false});
-  final Row post;
+  final Json post;
   final BoxFit fit;
   final bool autoplay;
 
@@ -125,7 +125,7 @@ class _MediaState extends State<Media> {
 
 class PostCard extends StatefulWidget {
   const PostCard(this.post, {super.key, required this.onChanged});
-  final Row post;
+  final Json post;
   final VoidCallback onChanged;
 
   @override
@@ -160,7 +160,7 @@ class _PostCardState extends State<PostCard> {
   @override
   Widget build(BuildContext context) {
     final p = widget.post;
-    final author = p['profile'] as Row;
+    final author = p['profile'] as Json;
     final mine = p['author'] == myId;
     final hide = author['hide_likes'] == true && !mine;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -213,7 +213,7 @@ class _PostCardState extends State<PostCard> {
 
 class Comments extends StatefulWidget {
   const Comments(this.post, {super.key});
-  final Row post;
+  final Json post;
 
   @override
   State<Comments> createState() => _CommentsState();
@@ -221,9 +221,9 @@ class Comments extends StatefulWidget {
 
 class _CommentsState extends State<Comments> {
   final body = TextEditingController();
-  late Future<List<Row>> list = load();
+  late Future<List<Json>> list = load();
 
-  Future<List<Row>> load() => sb.from('comments').select('*, profile:profiles!comments_author_fkey(*)').eq('post_id', widget.post['id']).order('created_at', ascending: true);
+  Future<List<Json>> load() => sb.from('comments').select('*, profile:profiles!comments_author_fkey(*)').eq('post_id', widget.post['id']).order('created_at', ascending: true);
 
   Future<void> send() async {
     final text = body.text.trim();
@@ -242,14 +242,14 @@ class _CommentsState extends State<Comments> {
           height: MediaQuery.of(context).size.height * .6,
           child: Column(children: [
             Expanded(
-              child: FutureBuilder<List<Row>>(
+              child: FutureBuilder<List<Json>>(
                 future: list,
                 builder: (context, s) {
                   if (!s.hasData) return const Center(child: CircularProgressIndicator());
                   if (s.data!.isEmpty) return const Center(child: Text('كن أول من يعلّق'));
                   return ListView(children: [
                     for (final c in s.data!)
-                      ListTile(leading: Avatar(c['profile'] as Row, size: 34), title: Text((c['profile'] as Row)['username'] as String), subtitle: Text(c['body'] as String)),
+                      ListTile(leading: Avatar(c['profile'] as Json, size: 34), title: Text((c['profile'] as Json)['username'] as String), subtitle: Text(c['body'] as String)),
                   ]);
                 },
               ),

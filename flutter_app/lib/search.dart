@@ -14,7 +14,7 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   Timer? wait;
   String query = '';
-  List<Row> people = [], posts = [];
+  List<Json> people = [], posts = [];
 
   @override
   void initState() {
@@ -40,7 +40,7 @@ class _SearchScreenState extends State<SearchScreen> {
         found = found.ilike('caption', '%$q%');
       }
       final p = await found.order('created_at', ascending: false).limit(30);
-      final u = q.isEmpty || hashtag ? <Row>[] : await sb.from('profiles').select().or('username.ilike.%$q%,name.ilike.%$q%').limit(20);
+      final u = q.isEmpty || hashtag ? <Json>[] : await sb.from('profiles').select().or('username.ilike.%$q%,name.ilike.%$q%').limit(20);
       if (!mounted || query != text) return;
       setState(() {
         posts = p;

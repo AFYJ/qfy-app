@@ -7,7 +7,7 @@ import 'widgets.dart';
 
 class PostGrid extends StatelessWidget {
   const PostGrid(this.posts, {super.key});
-  final List<Row> posts;
+  final List<Json> posts;
 
   @override
   Widget build(BuildContext context) => SliverGrid.count(
@@ -41,8 +41,8 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  Row? profile;
-  List<Row> posts = [];
+  Json? profile;
+  List<Json> posts = [];
   int followers = 0, following = 0;
   String? state;
   bool failed = false;
@@ -67,11 +67,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ]);
       if (!mounted) return;
       setState(() {
-        profile = r[0] as Row;
-        posts = r[1] as List<Row>;
+        profile = r[0] as Json;
+        posts = r[1] as List<Json>;
         followers = (r[2] as List).length;
         following = (r[3] as List).length;
-        final f = r[4] as List<Row>;
+        final f = r[4] as List<Json>;
         state = f.isEmpty ? null : f.first['status'] as String;
         failed = false;
       });
@@ -147,19 +147,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
 class Settings extends StatefulWidget {
   const Settings(this.profile, {super.key});
-  final Row profile;
+  final Json profile;
 
   @override
   State<Settings> createState() => _SettingsState();
 }
 
 class _SettingsState extends State<Settings> {
-  late final Row p = {...widget.profile};
+  late final Json p = {...widget.profile};
   late final name = TextEditingController(text: p['name'] as String);
   late final username = TextEditingController(text: p['username'] as String);
   late final bio = TextEditingController(text: p['bio'] as String);
 
-  Future<bool> update(Row patch) async {
+  Future<bool> update(Json patch) async {
     final ok = await attempt(context, () => sb.from('profiles').update(patch).eq('id', myId));
     if (ok && mounted) setState(() => p.addAll(patch));
     return ok;
