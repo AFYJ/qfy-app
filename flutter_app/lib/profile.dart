@@ -26,7 +26,7 @@ class PostGrid extends StatelessWidget {
                   body: ListView(children: [PostCard(p, onChanged: () => Navigator.pop(context))]),
                 ),
               )),
-              child: Thumb(p),
+              child: PostThumb(p),
             ),
         ],
       );

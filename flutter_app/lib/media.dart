@@ -182,8 +182,8 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
 }
 
 /// مربع في الشبكة: الصورة نفسها أو أول لقطة من الفيديو
-class Thumb extends StatelessWidget {
-  const Thumb(this.post, {super.key});
+class PostThumb extends StatelessWidget {
+  const PostThumb(this.post, {super.key});
   final Json post;
 
   @override

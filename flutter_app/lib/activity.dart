@@ -83,7 +83,7 @@ class _ActivityState extends State<Activity> {
                                       body: ListView(children: [PostCard(n['post'] as Json, onChanged: () => Navigator.pop(context))]),
                                     ),
                                   )),
-                                  child: SizedBox(width: 46, height: 46, child: Thumb(n['post'] as Json)),
+                                  child: SizedBox(width: 46, height: 46, child: PostThumb(n['post'] as Json)),
                                 ),
                     ),
                 ]),
