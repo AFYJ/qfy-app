@@ -152,7 +152,7 @@ class _PostCardState extends State<PostCard> {
           likes += v ? 1 : -1;
         });
     show(on);
-    final row = {'post_id': widget.post['id'], 'user_id': myId};
+    final row = <String, Object>{'post_id': widget.post['id'] as String, 'user_id': myId};
     final ok = await attempt(context, () => on ? sb.from('likes').insert(row) : sb.from('likes').delete().match(row));
     if (!ok && mounted) show(!on);
   }
