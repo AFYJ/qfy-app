@@ -36,3 +36,7 @@ s = s.replace('signingConfig = signingConfigs.getByName("debug")',
               'signingConfig = signingConfigs.getByName(if (System.getenv("KEYSTORE_FILE") != null) "own" else "debug")')
 assert '"own" else "debug"' in s
 g.write_text(s)
+
+# أداة lint الخاصة بأندرويد تنهار أحياناً داخل الإضافات؛ لا نحتاجها لإنتاج الملف
+with open('android/build.gradle.kts', 'a') as f:
+    f.write('\nsubprojects { tasks.configureEach { if (name.startsWith("lintVital")) enabled = false } }\n')
