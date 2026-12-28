@@ -1,10 +1,9 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:flutter/services.dart';
 import 'chat.dart';
 import 'data.dart';
 import 'media.dart';
+import 'settings.dart';
 import 'widgets.dart';
 
 class PostGrid extends StatelessWidget {
@@ -49,6 +48,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool reels = false;
 
   bool get mine => widget.userId == myId;
+  bool wasActive = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active = TabActive.of(context);
+    if (active && !wasActive) load();
+    wasActive = active;
+  }
 
   @override
   void initState() {
@@ -93,9 +101,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await load();
   }
 
-  Widget count(int n, String label) => Expanded(
-        child: Column(children: [Text('$n', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)), Text(label)]),
+  Widget count(int n, String label, [VoidCallback? onTap]) => Expanded(
+        child: InkWell(
+          onTap: onTap,
+          child: Column(children: [Text('$n', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)), Text(label)]),
+        ),
       );
+
+  Future<void> open(Widget screen) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+    if (mounted) await load();
+  }
+
+  Future<void> userAction(String action) async {
+    if (action == 'block') {
+      if (!await confirm(context, 'لن يرى أي منكما الآخر، وتُلغى المتابعة بينكما.', 'حظر') || !mounted) return;
+      final ok = await attempt(context, () => sb.from('blocks').insert({'blocker': myId, 'blocked': widget.userId}));
+      if (ok && mounted) {
+        toast(context, 'تم الحظر');
+        Navigator.pop(context);
+      }
+    } else {
+      final ok = await attempt(context, () => sb.from('reports').insert({'reporter': myId, 'user_id': widget.userId, 'reason': 'spam'}));
+      if (ok && mounted) toast(context, 'وصل بلاغك');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -112,12 +142,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         title: Text(p['username'] as String),
         actions: [
           if (mine)
-            IconButton(
-              icon: const Icon(Icons.menu),
-              onPressed: () async {
-                await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Settings(p)));
-                if (mounted) await load();
-              },
+            IconButton(tooltip: 'الإعدادات', icon: const Icon(Icons.menu), onPressed: () => open(Settings(p)))
+          else
+            PopupMenuButton<String>(
+              onSelected: userAction,
+              itemBuilder: (_) => const [PopupMenuItem(value: 'block', child: Text('حظر')), PopupMenuItem(value: 'report', child: Text('إبلاغ'))],
             ),
         ],
       ),
@@ -128,11 +157,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Row(children: [Avatar(p, size: 84), count(posts.length, 'منشور'), count(followers, 'متابِع'), count(following, 'يتابع')]),
+                Row(children: [Avatar(p, size: 84), count(posts.length, 'منشور'), count(followers, 'متابِع', locked ? null : () => open(People(widget.userId, followers: true))), count(following, 'يتابع', locked ? null : () => open(People(widget.userId, followers: false)))]),
                 const SizedBox(height: 10),
                 Text(p['name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
                 if ((p['bio'] as String).isNotEmpty) Text(p['bio'] as String),
+                if ((p['link'] as String).isNotEmpty)
+                  InkWell(
+                    onTap: () {
+                      Clipboard.setData(ClipboardData(text: p['link'] as String));
+                      toast(context, 'نُسخ الرابط');
+                    },
+                    child: Text(p['link'] as String, textDirection: TextDirection.ltr, textAlign: TextAlign.right, style: const TextStyle(color: Color(0xFF0A5BFF))),
+                  ),
                 const SizedBox(height: 10),
+                if (mine)
+                  Row(children: [
+                    Expanded(child: FilledButton.tonal(onPressed: () => open(EditProfile(p)), child: const Text('تعديل الملف'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: FilledButton.tonal(onPressed: () => open(Settings(p)), child: const Text('الخصوصية والأمان'))),
+                  ]),
                 if (!mine)
                   Row(children: [
                     Expanded(child: FilledButton(onPressed: follow, child: Text(state == 'active' ? 'إلغاء المتابعة' : state == 'pending' ? 'إلغاء الطلب' : 'متابعة'))),
@@ -153,6 +196,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ]),
             ),
           ),
+          if (!locked && !posts.any((x) => (x['kind'] == 'reel') == reels))
+            SliverToBoxAdapter(
+              child: Padding(padding: const EdgeInsets.all(48), child: Text(reels ? 'لا توجد مقاطع بعد' : 'لا توجد منشورات بعد', textAlign: TextAlign.center)),
+            ),
           PostGrid(locked ? const [] : [for (final x in posts) if ((x['kind'] == 'reel') == reels) x]),
         ]),
       ),
@@ -160,76 +207,3 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 }
 
-class Settings extends StatefulWidget {
-  const Settings(this.profile, {super.key});
-  final Json profile;
-
-  @override
-  State<Settings> createState() => _SettingsState();
-}
-
-class _SettingsState extends State<Settings> {
-  late final Json p = {...widget.profile};
-  late final name = TextEditingController(text: p['name'] as String);
-  late final username = TextEditingController(text: p['username'] as String);
-  late final bio = TextEditingController(text: p['bio'] as String);
-
-  Future<bool> update(Json patch) async {
-    final ok = await attempt(context, () => sb.from('profiles').update(patch).eq('id', myId));
-    if (ok && mounted) setState(() => p.addAll(patch));
-    return ok;
-  }
-
-  Future<void> avatar() async {
-    final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 400, maxHeight: 400, imageQuality: 85);
-    if (file == null || !mounted) return;
-    final path = '$myId/${newId()}.jpg';
-    final ok = await attempt(context, () => sb.storage.from('avatars').upload(path, File(file.path), fileOptions: const FileOptions(contentType: 'image/jpeg')));
-    if (ok) await update({'avatar': path});
-  }
-
-  Future<void> remove() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        content: const Text('سيُحذف حسابك ومنشوراتك ورسائلك نهائياً ولا يمكن التراجع.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف الحساب')),
-        ],
-      ),
-    );
-    if (yes != true || !mounted) return;
-    await attempt(context, () async {
-      final media = await sb.from('posts').select('media_path').eq('author', myId);
-      if (media.isNotEmpty) await sb.storage.from('media').remove([for (final m in media) m['media_path'] as String]);
-      await sb.rpc('delete_account');
-      await sb.auth.signOut(scope: SignOutScope.local);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('الإعدادات والخصوصية')),
-        body: ListView(padding: const EdgeInsets.all(16), children: [
-          Center(child: GestureDetector(onTap: avatar, child: Avatar(p, size: 90))),
-          TextButton(onPressed: avatar, child: const Text('تغيير الصورة')),
-          TextField(controller: name, maxLength: 50, decoration: const InputDecoration(labelText: 'الاسم')),
-          TextField(controller: username, maxLength: 20, textDirection: TextDirection.ltr, decoration: const InputDecoration(labelText: 'اسم المستخدم')),
-          TextField(controller: bio, maxLength: 150, decoration: const InputDecoration(labelText: 'النبذة')),
-          FilledButton(
-            onPressed: () async {
-              final u = username.text.trim().toLowerCase();
-              if (!RegExp(r'^[a-z0-9_.]{3,20}$').hasMatch(u)) return toast(context, 'اسم المستخدم: 3 أحرف إنجليزية على الأقل دون مسافات');
-              if (await update({'name': name.text.trim(), 'username': u, 'bio': bio.text.trim()}) && context.mounted) toast(context, 'حُفظت التعديلات');
-            },
-            child: const Text('حفظ التعديلات'),
-          ),
-          const Divider(height: 32),
-          SwitchListTile(title: const Text('حساب خاص'), subtitle: const Text('منشوراتك للمتابعين المقبولين فقط'), value: p['is_private'] == true, onChanged: (v) => update({'is_private': v})),
-          SwitchListTile(title: const Text('إخفاء عدد الإعجابات'), value: p['hide_likes'] == true, onChanged: (v) => update({'hide_likes': v})),
-          ListTile(leading: const Icon(Icons.logout), title: const Text('تسجيل الخروج'), onTap: () => sb.auth.signOut()),
-          ListTile(leading: const Icon(Icons.delete_forever, color: Colors.red), title: const Text('حذف الحساب نهائياً'), onTap: remove),
-        ]),
-      );
-}
