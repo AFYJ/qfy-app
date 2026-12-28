@@ -104,7 +104,10 @@ Future<void> showViewers(BuildContext context, String postId) => showModalBottom
         future: () async {
           final rows = await sb.from('views').select('user_id').eq('post_id', postId);
           if (rows.isEmpty) return <Json>[];
-          return sb.from('profiles').select().inFilter('id', [for (final r in rows) r['user_id'] as String]);
+          final likes = await sb.from('likes').select('user_id').eq('post_id', postId);
+          final liked = {for (final l in likes) l['user_id']};
+          final people = await sb.from('profiles').select().inFilter('id', [for (final r in rows) r['user_id'] as String]);
+          return [for (final p in people) {...p, 'liked': liked.contains(p['id'])}];
         }(),
         builder: (context, s) {
           if (s.hasError) return Center(child: Text(errorText(s.error!)));
@@ -112,7 +115,7 @@ Future<void> showViewers(BuildContext context, String postId) => showModalBottom
           if (s.data!.isEmpty) return const Center(child: Text('لا مشاهدات بعد'));
           return ListView(children: [
             Padding(padding: const EdgeInsets.all(12), child: Text('${s.data!.length} مشاهدة', textAlign: TextAlign.center)),
-            for (final u in s.data!) ListTile(leading: Avatar(u, story: false), title: Text(u['username'] as String), onTap: () => openProfile(context, u['id'] as String)),
+            for (final u in s.data!) ListTile(leading: Avatar(u, story: false), title: Text(u['username'] as String), trailing: u['liked'] == true ? const Icon(Icons.favorite, color: Color(0xFFFF2D55)) : null, onTap: () => openProfile(context, u['id'] as String)),
           ]);
         },
       ),

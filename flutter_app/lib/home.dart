@@ -11,6 +11,7 @@ import 'media.dart';
 import 'profile.dart';
 import 'search.dart';
 import 'social.dart';
+import 'stories.dart';
 import 'widgets.dart';
 
 class Shell extends StatefulWidget {
@@ -39,13 +40,25 @@ class _ShellState extends State<Shell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
-        onDestinationSelected: (i) => i == 2 ? choose() : setState(() => tab = i),
-        destinations: const [
+        onDestinationSelected: (i) {
+          if (i == 2) {
+            choose();
+            return;
+          }
+          if (i == 3) muted.value = false;
+          setState(() => tab = i);
+        },
+        destinations: [
           NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'الرئيسية'),
           NavigationDestination(icon: Icon(Icons.search), label: 'البحث'),
           NavigationDestination(icon: Icon(Icons.add_box_outlined), label: 'نشر'),
           NavigationDestination(icon: Icon(Icons.smart_display_outlined), selectedIcon: Icon(Icons.smart_display), label: 'المقاطع'),
-          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'ملفي'),
+          NavigationDestination(
+            tooltip: '',
+            label: 'ملفي',
+            // ضغطة مطوّلة على صورتك: تبديل الحساب
+            icon: GestureDetector(onLongPress: () => showAccounts(context), child: MyAvatar(selected: tab == 4)),
+          ),
         ],
       ),
     );
@@ -110,6 +123,8 @@ class Feed extends StatefulWidget {
 
 class _FeedState extends State<Feed> {
   List<Json>? posts;
+  bool more = false, loadingMore = false;
+  List<String> feedIds = [];
   Json? me;
   bool failed = false;
   int unreadMessages = 0, unreadNotes = 0;
@@ -133,7 +148,10 @@ class _FeedState extends State<Feed> {
 
   Future<void> counts() async {
     try {
-      final m = await sb.from('messages').select('id').eq('recipient', myId).isFilter('read_at', null);
+      final rows = await sb.from('messages').select('sender').eq('recipient', myId).isFilter('read_at', null);
+      final silent = schema3 ? await sb.from('chat_prefs').select('other_id').eq('user_id', myId).eq('muted', true) : <Json>[];
+      final quiet = {for (final q in silent) q['other_id']};
+      final m = [for (final r in rows) if (!quiet.contains(r['sender'])) r];
       final n = await sb.from('notifications').select('id').eq('user_id', myId).eq('read', false);
       if (!mounted) return;
       setState(() {
@@ -155,19 +173,43 @@ class _FeedState extends State<Feed> {
     try {
       final ids = [...await followingIds(), myId];
       final results = await Future.wait<dynamic>([
-        sb.from('posts').select(postColumns).inFilter('author', ids).inFilter('kind', ['post', 'reel']).eq('archived', false).order('created_at', ascending: false).limit(30),
+        page(ids),
         refreshStories(ids),
         sb.from('profiles').select().eq('id', myId).single(),
       ]);
       if (!mounted) return;
       setState(() {
+        feedIds = ids;
         posts = results[0] as List<Json>;
+        more = posts!.length == 10;
         me = results[2] as Json;
         failed = false;
       });
     } catch (e) {
       if (mounted) setState(() => failed = true);
     }
+  }
+
+  /// عشرة منشورات في كل مرة لتقليل استهلاك الإنترنت
+  Future<List<Json>> page(List<String> ids, [String? before]) {
+    var q = sb.from('posts').select(postColumns).inFilter('author', ids).inFilter('kind', ['post', 'reel']).eq('archived', false);
+    if (before != null) q = q.lt('created_at', before);
+    return q.order('created_at', ascending: false).limit(10);
+  }
+
+  Future<void> next() async {
+    if (loadingMore || !more || posts == null || posts!.isEmpty) return;
+    loadingMore = true;
+    try {
+      final list = await page(feedIds, posts!.last['created_at'] as String);
+      if (mounted) {
+        setState(() {
+          posts = [...posts!, ...list];
+          more = list.length == 10;
+        });
+      }
+    } catch (_) {}
+    loadingMore = false;
   }
 
   @override
@@ -198,6 +240,7 @@ class _FeedState extends State<Feed> {
               child: ListView.builder(
                 itemCount: posts!.length + 1,
                 itemBuilder: (context, i) {
+                  if (i >= posts!.length - 2) Future.microtask(next);
                   if (i > 0) return PostCard(posts![i - 1], key: ValueKey(posts![i - 1]['id']), onChanged: load);
                   return Column(children: [
                     SizedBox(
@@ -217,102 +260,6 @@ class _FeedState extends State<Feed> {
                 },
               ),
             ),
-    );
-  }
-}
-
-class StoryViewer extends StatefulWidget {
-  const StoryViewer(this.stories, {super.key});
-  final List<Json> stories;
-
-  @override
-  State<StoryViewer> createState() => _StoryViewerState();
-}
-
-class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStateMixin {
-  int index = 0;
-  late final AnimationController timer = AnimationController(vsync: this, duration: const Duration(seconds: 8));
-
-  @override
-  void initState() {
-    super.initState();
-    timer.addStatusListener((s) {
-      if (s == AnimationStatus.completed) go(1);
-    });
-    show();
-  }
-
-  void show() {
-    timer.duration = const Duration(seconds: 8);
-    timer.forward(from: 0);
-    final s = widget.stories[index];
-    if (s['author'] != myId) {
-      sb.from('views').upsert({'post_id': s['id'], 'user_id': myId}, onConflict: 'post_id,user_id', ignoreDuplicates: true).then((_) {}).catchError((Object _) {});
-    }
-  }
-
-  void go(int step) {
-    final next = index + step;
-    if (next >= widget.stories.length) {
-      Navigator.pop(context);
-      return;
-    }
-    setState(() => index = next < 0 ? 0 : next);
-    show();
-  }
-
-  @override
-  void dispose() {
-    timer.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = widget.stories[index];
-    final author = s['profile'] as Json;
-    final width = MediaQuery.of(context).size.width;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(toolbarHeight: 0, backgroundColor: Colors.black, systemOverlayStyle: SystemUiOverlayStyle.light),
-      body: SafeArea(
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapUp: (d) => go(d.globalPosition.dx > width / 2 ? -1 : 1),
-          onLongPressStart: (_) => timer.stop(),
-          onLongPressEnd: (_) => timer.forward(),
-          child: Stack(children: [
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Media(s, key: ValueKey(s['id']), fit: BoxFit.contain, onDuration: (d) {
-                  timer.duration = d;
-                  timer.forward(from: 0);
-                }),
-              ),
-            ),
-            Column(children: [
-              AnimatedBuilder(animation: timer, builder: (_, __) => LinearProgressIndicator(value: (index + timer.value) / widget.stories.length, minHeight: 3)),
-              ListTile(
-                leading: Avatar(author, story: false),
-                title: Text(author['username'] as String, style: const TextStyle(color: Colors.white)),
-                subtitle: s['author'] == myId
-                    ? InkWell(
-                        onTap: () async {
-                          timer.stop();
-                          await showViewers(context, s['id'] as String);
-                          if (mounted) timer.forward();
-                        },
-                        child: Text('👁 ${s['view_count']} مشاهدة', style: const TextStyle(color: Colors.white70)),
-                      )
-                    : null,
-                trailing: IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close, color: Colors.white)),
-              ),
-              const Spacer(),
-              if ((s['caption'] as String).isNotEmpty) Padding(padding: const EdgeInsets.all(20), child: Text(s['caption'] as String, style: const TextStyle(color: Colors.white, fontSize: 16))),
-            ]),
-          ]),
-        ),
-      ),
     );
   }
 }
@@ -441,4 +388,34 @@ class _ReelPageState extends State<ReelPage> with Likes<ReelPage> {
       ),
     ]);
   }
+}
+
+class MyAvatar extends StatefulWidget {
+  const MyAvatar({super.key, required this.selected});
+  final bool selected;
+
+  @override
+  State<MyAvatar> createState() => _MyAvatarState();
+}
+
+class _MyAvatarState extends State<MyAvatar> {
+  Json me = {};
+
+  @override
+  void initState() {
+    super.initState();
+    sb.from('profiles').select().eq('id', myId).single().then((r) {
+      if (mounted) setState(() => me = r);
+    }).catchError((Object _) {});
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(width: 2, color: widget.selected ? Theme.of(context).colorScheme.onSurface : Colors.transparent),
+        ),
+        child: Avatar(me, size: 26, story: false),
+      );
 }

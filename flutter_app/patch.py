@@ -56,6 +56,7 @@ main.write_text(package + '''
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.media.MediaRecorder
 import java.io.File
@@ -85,6 +86,21 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qfy/jpeg").setMethodCallHandler { call, result ->
+            val path = call.arguments as String
+            pool.execute {
+                var out: String? = null
+                try {
+                    val bitmap = BitmapFactory.decodeFile(path)
+                    val file = File.createTempFile("photo", ".jpg", cacheDir)
+                    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                    bitmap.recycle()
+                    out = file.path
+                } catch (e: Exception) {
+                }
+                runOnUiThread { result.success(out) }
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qfy/recorder").setMethodCallHandler { call, result ->
             if (call.method == "stop") {
                 result.success(stopRecording())

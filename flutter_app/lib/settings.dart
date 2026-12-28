@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data.dart';
 import 'session.dart';
 import 'social.dart';
+import 'stories.dart';
 import 'widgets.dart';
 
 Future<bool> confirm(BuildContext context, String message, String action) async =>
@@ -158,6 +159,12 @@ class _SettingsState extends State<Settings> {
           who('comments_from', 'من يعلّق على منشوراتي', Icons.mode_comment_outlined),
           who('messages_from', 'من يراسلني', Icons.send_outlined),
           ListTile(leading: const Icon(Icons.block), title: const Text('الحسابات المحظورة'), onTap: () => push(context, const Blocked())),
+          header('القصص'),
+          ListTile(
+              leading: const Icon(Icons.auto_awesome_outlined),
+              title: const Text('خصوصية القصص'),
+              onTap: () => schema3 ? push(context, const StorySettings()) : toast(context, 'تحتاج تشغيل ملف update-3 في Supabase أولاً')),
+          ListTile(leading: const Icon(Icons.history), title: const Text('أرشيف القصص'), onTap: () => push(context, const StoryArchive())),
           header('الأمان'),
           ListTile(leading: const Icon(Icons.password), title: const Text('تغيير كلمة المرور'), onTap: () => push(context, const Password())),
           ListTile(leading: const Icon(Icons.verified_user_outlined), title: const Text('التحقق بخطوتين'), onTap: () => push(context, const TwoStep())),

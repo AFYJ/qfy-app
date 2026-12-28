@@ -3,11 +3,8 @@ import 'package:flutter/material.dart';
 import 'data.dart';
 import 'media.dart';
 import 'chat.dart';
-import 'home.dart';
+import 'stories.dart';
 import 'profile.dart';
-
-void openStory(BuildContext context, List<Json> stories) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => StoryViewer(stories)));
 
 /// صورة الحساب: حلقة حمراء عند وجود قصة، والضغط عليها يفتح القصة
 class Avatar extends StatelessWidget {
@@ -33,10 +30,10 @@ class Avatar extends StatelessWidget {
       ),
     );
     if (!story) return image;
-    return ValueListenableBuilder<Map<String, List<Json>>>(
-      valueListenable: activeStories,
-      builder: (context, all, _) {
-        final list = all[profile['id']];
+    return ListenableBuilder(
+      listenable: Listenable.merge([activeStories, seenStories]),
+      builder: (context, _) {
+        final list = activeStories.value[profile['id']];
         if (list == null) return image;
         return GestureDetector(
           onTap: () => openStory(context, list),
@@ -44,7 +41,9 @@ class Avatar extends StatelessWidget {
             padding: const EdgeInsets.all(2.5),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular((size + 5) * .38),
-              gradient: const LinearGradient(colors: [Color(0xFFFF2D55), Color(0xFFFF5E3A)]),
+              gradient: LinearGradient(colors: list.every((s) => seenStories.value.contains(s['id']))
+                  ? const [Color(0xFF9AA0AE), Color(0xFF9AA0AE)]
+                  : const [Color(0xFFFF2D55), Color(0xFFFF5E3A)]),
             ),
             child: image,
           ),

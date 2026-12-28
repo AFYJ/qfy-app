@@ -5,6 +5,7 @@ import 'data.dart';
 import 'media.dart';
 import 'settings.dart';
 import 'social.dart';
+import 'stories.dart';
 import 'widgets.dart';
 
 class PostGrid extends StatelessWidget {
@@ -47,6 +48,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? state;
   bool failed = false;
   bool reels = false;
+  int revision = 0;
 
   bool get mine => widget.userId == myId;
   bool wasActive = true;
@@ -78,6 +80,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ]);
       if (!mounted) return;
       setState(() {
+        revision++;
         profile = r[0] as Json;
         posts = r[1] as List<Json>;
         followers = (r[2] as List).length;
@@ -190,6 +193,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Expanded(child: OutlinedButton(onPressed: () => openChat(context, p), child: const Text('رسالة'))),
                   ]),
                 const SizedBox(height: 8),
+                if (!locked && schema3) Highlights(widget.userId, key: ValueKey('h${widget.userId}-${posts.length}-$revision')),
                 SegmentedButton<bool>(
                   showSelectedIcon: false,
                   segments: const [

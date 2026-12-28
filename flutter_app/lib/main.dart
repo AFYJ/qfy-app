@@ -88,6 +88,7 @@ class _GateState extends State<Gate> {
         } else {
           final row = await sb.from('profiles').select().eq('id', user.id).maybeSingle();
           if (row != null) await remember(profile: row);
+          schema3 = row != null && row.containsKey('story_audience');
           next = row == null ? UsernameScreen(onDone: refresh) : Shell(key: ValueKey(user.id));
         }
       }

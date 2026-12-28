@@ -300,10 +300,12 @@ class CallScreen extends StatefulWidget {
 
 class _CallScreenState extends State<CallScreen> {
   bool closed = false;
+  bool wasMuted = false;
 
   @override
   void initState() {
     super.initState();
+    wasMuted = muted.value;
     muted.value = true;
     calls.addListener(update);
   }
@@ -322,6 +324,7 @@ class _CallScreenState extends State<CallScreen> {
   @override
   void dispose() {
     calls.removeListener(update);
+    muted.value = wasMuted;
     super.dispose();
   }
 

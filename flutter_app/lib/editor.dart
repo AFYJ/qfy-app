@@ -26,6 +26,8 @@ class _EditorState extends State<Editor> {
   late double? chosen = widget.kind == 'post' ? null : 9 / 16;
   double zoom = 1, x = 0, y = 0, baseZoom = 1;
   bool fill = true, busy = false;
+  int hours = 24;
+  String audience = '';
   int? selected;
 
   double get ratio => chosen ?? (original ?? 4 / 5).clamp(widget.kind == 'post' ? .8 : .5, 1.91);
@@ -102,12 +104,12 @@ class _EditorState extends State<Editor> {
     setState(() => selected = null);
     await WidgetsBinding.instance.endOfFrame;
     final box = boundary.currentContext!.findRenderObject() as RenderRepaintBoundary;
-    final image = await box.toImage(pixelRatio: 1080 / box.size.width);
+    final image = await box.toImage(pixelRatio: 1440 / box.size.width);
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
     final out = File('${Directory.systemTemp.path}/${newId()}.png');
     await out.writeAsBytes(data!.buffer.asUint8List());
-    return out;
+    return toJpeg(out);
   }
 
   Future<void> send() async {
@@ -121,6 +123,8 @@ class _EditorState extends State<Editor> {
         caption: caption.text.trim(),
         overlays: widget.video ? overlays : const [],
         frame: widget.video ? frame : {'r': ratio},
+        hours: hours,
+        audience: audience,
       );
     });
     if (!mounted) return;
@@ -216,6 +220,16 @@ class _EditorState extends State<Editor> {
               for (final r in [(null, 'تلقائي'), (1.0, '1:1'), (4 / 5, '4:5'), (9 / 16, '9:16'), (16 / 9, '16:9')])
                 ChoiceChip(label: Text(r.$2), selected: chosen == r.$1, onSelected: (_) => setState(() => chosen = r.$1)),
             ]),
+          if (widget.kind == 'story' && schema3) ...[
+            Wrap(alignment: WrapAlignment.center, spacing: 6, children: [
+              const Padding(padding: EdgeInsets.only(top: 10), child: Text('تنتهي بعد')),
+              for (final h in [6, 12, 24, 48]) ChoiceChip(label: Text('$h س'), selected: hours == h, onSelected: (_) => setState(() => hours = h)),
+            ]),
+            Wrap(alignment: WrapAlignment.center, spacing: 6, children: [
+              for (final a in const [('', 'حسب إعداداتي'), ('everyone', 'الجميع'), ('followers', 'المتابعون'), ('close', 'المقرّبون')])
+                ChoiceChip(label: Text(a.$2), selected: audience == a.$1, onSelected: (_) => setState(() => audience = a.$1)),
+            ]),
+          ],
           TextField(controller: caption, maxLength: 2200, minLines: 1, maxLines: 3, decoration: const InputDecoration(labelText: 'الوصف والهاشتاكات')),
         ]),
       );

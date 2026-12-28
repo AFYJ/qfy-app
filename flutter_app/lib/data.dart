@@ -36,16 +36,16 @@ Future<Uint8List?> videoThumb(String path) => _thumbs.putIfAbsent(path, () async
     });
 
 /// رفع ملف وإرساله في محادثة
-Future<void> sendMessage(String to,
-    {String kind = 'text', String body = '', File? file, String? postId, String? replyTo, bool once = false}) async {
-  var path = '';
+Future<Json> sendMessage(String to,
+    {String kind = 'text', String body = '', File? file, String? postId, String? replyTo, bool once = false, String mediaPath = '', bool forwarded = false}) async {
+  var path = mediaPath;
   if (file != null) {
     final video = kind == 'video';
     final audio = kind == 'audio';
     path = '$myId/${newId()}.${video ? 'mp4' : (audio ? 'm4a' : 'jpg')}';
     await sb.storage.from('chat').upload(path, file, fileOptions: FileOptions(contentType: video ? 'video/mp4' : (audio ? 'audio/mp4' : 'image/jpeg')));
   }
-  await sb.from('messages').insert({
+  return await sb.from('messages').insert({
     'sender': myId,
     'recipient': to,
     'kind': kind,
@@ -54,7 +54,8 @@ Future<void> sendMessage(String to,
     if (postId != null) 'post_id': postId,
     if (replyTo != null) 'reply_to': replyTo,
     'once': once,
-  });
+    if (schema3 && forwarded) 'forwarded': true,
+  }).select().single();
 }
 
 String messagePreview(Json m) => switch (m['kind'] as String) {
@@ -88,7 +89,7 @@ List<String> tagsOf(String text) => {
     }.take(30).toList();
 
 Future<void> publish(
-    {required File file, required bool video, required String kind, required String caption, List<Json> overlays = const [], Json frame = const {}}) async {
+    {required File file, required bool video, required String kind, required String caption, List<Json> overlays = const [], Json frame = const {}, int hours = 24, String audience = ''}) async {
   final id = newId();
   final png = file.path.endsWith('.png');
   final ext = video ? 'mp4' : (png ? 'png' : 'jpg');
@@ -106,6 +107,8 @@ Future<void> publish(
       'tags': tagsOf(caption),
       'overlays': overlays,
       'frame': frame,
+      if (schema3 && kind == 'story' && hours != 24) 'expires_at': DateTime.now().toUtc().add(Duration(hours: hours)).toIso8601String(),
+      if (schema3 && kind == 'story' && audience.isNotEmpty) 'audience': audience,
     });
   } catch (_) {
     await sb.storage.from('media').remove([path]);
@@ -143,8 +146,13 @@ final activeStories = ValueNotifier<Map<String, List<Json>>>({});
 
 Future<void> refreshStories(List<String> ids) async {
   if (ids.isEmpty) return;
-  final since = DateTime.now().toUtc().subtract(const Duration(hours: 24)).toIso8601String();
-  final rows = await sb.from('posts').select(postColumns).inFilter('author', ids).eq('kind', 'story').gt('created_at', since).order('created_at', ascending: true);
+  final since = DateTime.now().toUtc().subtract(const Duration(hours: 48)).toIso8601String();
+  final all = await sb.from('posts').select(postColumns).inFilter('author', ids).eq('kind', 'story').gt('created_at', since).order('created_at', ascending: true);
+  final rows = all.where(storyAlive).toList();
+  if (rows.isNotEmpty) {
+    final seen = await sb.from('views').select('post_id').eq('user_id', myId).inFilter('post_id', [for (final s in rows) s['id'] as String]);
+    seenStories.value = {...seenStories.value, for (final v in seen) v['post_id'] as String};
+  }
   final next = {...activeStories.value}..removeWhere((k, _) => ids.contains(k));
   for (final s in rows) {
     next.putIfAbsent(s['author'] as String, () => []).add(s);
@@ -154,6 +162,31 @@ Future<void> refreshStories(List<String> ids) async {
 
 void clearCaches() {
   activeStories.value = {};
+  seenStories.value = {};
+  chatCache.clear();
   _links.clear();
   _thumbs.clear();
+}
+
+/// هل نُفّذ ملف update-3 على الخادم
+bool schema3 = false;
+
+final seenStories = ValueNotifier<Set<String>>({});
+
+/// آخر رسائل كل محادثة، لفتحها فوراً
+final chatCache = <String, List<Json>>{};
+
+bool storyAlive(Json s) {
+  final until = s['expires_at'] == null
+      ? DateTime.parse(s['created_at'] as String).add(const Duration(hours: 24))
+      : DateTime.parse(s['expires_at'] as String);
+  return until.isAfter(DateTime.now());
+}
+
+const _jpegChannel = MethodChannel('qfy/jpeg');
+
+/// يصغّر حجم الصورة المعدّلة دون فرق ظاهر في الجودة
+Future<File> toJpeg(File png) async {
+  final path = await _jpegChannel.invokeMethod<String>('convert', png.path);
+  return path == null ? png : File(path);
 }

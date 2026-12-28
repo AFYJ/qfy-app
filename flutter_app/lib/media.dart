@@ -1,5 +1,7 @@
 import 'dart:typed_data';
+import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -19,9 +21,24 @@ class TabActive extends InheritedWidget {
   bool updateShouldNotify(TabActive old) => old.active != active;
 }
 
+final _played = <String>{};
+
+/// الفيديو المحفوظ يُشغَّل من الهاتف. ما يُعاد تشغيله مرة ثانية يُحفظ فلا يستهلك الإنترنت بعدها
+Future<VideoPlayerController> videoFor(String url, String path) async {
+  try {
+    final saved = await DefaultCacheManager().getFileFromCache(path);
+    if (saved != null) return VideoPlayerController.file(File(saved.file.path));
+    if (!_played.add(path)) {
+      DefaultCacheManager().downloadFile(url, key: path).then((_) {}).catchError((Object _) {});
+    }
+  } catch (_) {}
+  return VideoPlayerController.networkUrl(Uri.parse(url));
+}
+
 /// صورة أو فيديو. يعمل الفيديو وهو ظاهر فقط ويتوقف عند مغادرته
 class Media extends StatefulWidget {
-  const Media(this.post, {super.key, this.fit = BoxFit.cover, this.bucket = 'media', this.onRatio, this.onDuration});
+  const Media(this.post, {super.key, this.fit = BoxFit.cover, this.bucket = 'media', this.onRatio, this.onDuration, this.hold = false});
+  final bool hold;
   final Json post;
   final BoxFit fit;
   final String bucket;
@@ -41,7 +58,7 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
   bool failed = false, visible = false, paused = false, starting = false, foreground = true, current = true, tab = true;
 
   bool get isVideo => widget.post['media_type'] == 'video';
-  bool get shouldPlay => visible && !paused && foreground && current && tab;
+  bool get shouldPlay => visible && !paused && !widget.hold && foreground && current && tab;
 
   @override
   void initState() {
@@ -57,6 +74,12 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
     current = ModalRoute.of(context)?.isCurrent ?? true;
     tab = TabActive.of(context);
     sync();
+  }
+
+  @override
+  void didUpdateWidget(Media old) {
+    super.didUpdateWidget(old);
+    if (old.hold != widget.hold) sync();
   }
 
   @override
@@ -98,8 +121,9 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
     }
     if (!shouldPlay || starting) return;
     starting = true;
-    final next = VideoPlayerController.networkUrl(Uri.parse(url!));
+    VideoPlayerController? made;
     try {
+      final next = made = await videoFor(url!, widget.post['media_path'] as String);
       await next.initialize();
       if (!mounted) {
         await next.dispose();
@@ -115,7 +139,7 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
       widget.onDuration?.call(next.value.duration);
       if (shouldPlay) await next.play();
     } catch (_) {
-      await next.dispose();
+      await made?.dispose();
       if (mounted) setState(() => failed = true);
     } finally {
       starting = false;
@@ -160,9 +184,15 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
         visible = v.visibleFraction > .6;
         sync();
       },
+      // لمسة تكتم الصوت أو تعيده، والضغط المطوّل يوقف مؤقتاً
       child: GestureDetector(
-        onTap: () {
-          setState(() => paused = !paused);
+        onTap: () => muted.value = !muted.value,
+        onLongPressStart: (_) {
+          paused = true;
+          sync();
+        },
+        onLongPressEnd: (_) {
+          paused = false;
           sync();
         },
         child: ColoredBox(
@@ -171,7 +201,6 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
             if (ready) Framed(widget.post['frame'], fit: widget.fit, size: c.value.size, child: VideoPlayer(c)),
             if (ready) Overlays(widget.post['overlays']),
             if (!ready) const Center(child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
-            if (paused) const Center(child: Icon(Icons.play_arrow_rounded, color: Colors.white70, size: 72)),
             if (ready)
               Positioned(left: 0, right: 0, bottom: 0, child: VideoProgressIndicator(c, allowScrubbing: true, padding: const EdgeInsets.only(top: 12))),
           ]),
