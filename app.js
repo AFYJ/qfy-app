@@ -397,7 +397,7 @@ function authScreen(mode = 'in') {
     <button class="btn alt" data-act="google">المتابعة باستخدام Google</button>
     <button class="link" data-act="authMode" data-id="${mode === 'in' ? 'up' : 'in'}">${mode === 'in' ? 'ليس لديك حساب؟ أنشئ واحداً' : 'لديك حساب؟ سجّل الدخول'}</button>
     ${mode === 'in' ? '<button class="link" data-act="forgot">نسيت كلمة المرور؟</button>' : ''}`
-  : `<button class="btn" data-act="demo">تجربة التطبيق</button><p style="font-size:13px;color:#c3d0f5">هذه نسخة تجريبية: لا تطلب أي بيانات دخول، وما تنشره يبقى على جهازك ويختفي عند إغلاق الصفحة. دخول Google والبريد يعملان بعد ربط الخادم.</p>`}</div>`;
+  : `<button class="btn" data-act="demo">تجربة التطبيق</button><p style="font-size:13px;color:#c3d0f5">هذه نسخة تجريبية: لا تطلب أي بيانات دخول، وما تنشره يبقى على جهازك ويختفي عند إغلاق الصفحة. دخول Google والبريد يعملان بعد ربط الخادم.</p>`}<a href="privacy.html">سياسة الخصوصية</a></div>`;
 }
 function usernameScreen() {
   app.innerHTML = `<div class="auth"><img class="logo" src="icons/icon-192.png" alt="" style="width:90px;height:90px"><h1>اختر اسم المستخدم</h1><p>يعرفك به الناس ويبحثون عنك. لا يمكن لشخصين استخدام الاسم نفسه.</p>
