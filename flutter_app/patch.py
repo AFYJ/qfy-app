@@ -39,4 +39,4 @@ g.write_text(s)
 
 # أداة lint الخاصة بأندرويد تنهار أحياناً داخل الإضافات؛ لا نحتاجها لإنتاج الملف
 with open('android/build.gradle.kts', 'a') as f:
-    f.write('\nsubprojects { tasks.configureEach { if (name.startsWith("lintVital")) enabled = false } }\n')
+    f.write('\ngradle.taskGraph.whenReady { allTasks.filter { it.name.startsWith("lintVital") }.forEach { it.enabled = false } }\n')
