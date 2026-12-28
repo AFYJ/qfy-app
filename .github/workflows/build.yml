@@ -22,7 +22,7 @@ jobs:
         env: { PGPASSWORD: ci }
         run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -q -f tests/stub.sql -f supabase.sql -f update-2.sql
       - name: Package web app
-        run: mkdir site && cp -r index.html styles.css config.js db.js app.js studio.js social.js chat.js boot.js privacy.html manifest.webmanifest icons site/
+        run: mkdir site && cp -r index.html styles.css config.js db.js app.js studio.js social.js chat.js pwa.js sw.js boot.js privacy.html manifest.webmanifest icons site/
       - uses: actions/upload-artifact@v6
         with: { name: qfy-web, path: site }
       - if: github.event.repository.private == false && github.ref == 'refs/heads/main'
