@@ -166,13 +166,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
     }
     final locked = !mine && p['is_private'] == true && state != 'active';
+    // المثبتة أولاً
+    final ordered = [for (final x in posts) if (x['pinned'] == true) x, for (final x in posts) if (x['pinned'] != true) x];
     final shown = locked
         ? <Json>[]
         : section == 2
             ? reposts
             : section == 3
                 ? bookmarks
-                : [for (final x in posts) if ((x['kind'] == 'reel') == (section == 1)) x];
+                : [for (final x in ordered) if ((x['kind'] == 'reel') == (section == 1)) x];
     const nothing = ['لا توجد منشورات بعد', 'لا توجد مقاطع بعد', 'لم يُعد نشر شيء بعد', 'لا توجد محفوظات بعد'];
     return Scaffold(
       appBar: AppBar(

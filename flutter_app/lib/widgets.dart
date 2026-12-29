@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'data.dart';
+import 'publishing.dart';
 import 'marks.dart';
 import 'media.dart';
 import 'chat.dart';
@@ -63,7 +64,7 @@ mixin Likes<T extends StatefulWidget> on State<T> {
   bool liked = false;
   late int likes = post['like_count'] as int;
 
-  bool get hideLikes => (post['profile'] as Json)['hide_likes'] == true && post['author'] != myId;
+  bool get hideLikes => ((post['profile'] as Json)['hide_likes'] == true || post['hide_likes'] == true) && post['author'] != myId;
 
   @override
   void initState() {
@@ -93,6 +94,11 @@ void sharePost(BuildContext context, Json post) => showModalBottomSheet<void>(
     context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true, builder: (_) => SharePost(post));
 
 Future<void> postAction(BuildContext context, Json p, String action, VoidCallback onChanged) async {
+  if (action == 'manage') {
+    final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => ManagePost(p)));
+    if (changed == true) onChanged();
+    return;
+  }
   final ok = await attempt(context, () async {
     if (action == 'delete') {
       await sb.from('posts').delete().eq('id', p['id'] as String);
@@ -108,9 +114,10 @@ Future<void> postAction(BuildContext context, Json p, String action, VoidCallbac
 }
 
 List<PopupMenuEntry<String>> postMenu(Json p) => [
-      if (p['author'] == myId)
-        const PopupMenuItem(value: 'delete', child: Text('حذف'))
-      else
+      if (p['author'] == myId) ...const [
+        PopupMenuItem(value: 'manage', child: Text('إعدادات المنشور')),
+        PopupMenuItem(value: 'delete', child: Text('حذف')),
+      ] else
         const PopupMenuItem(value: 'report', child: Text('إبلاغ')),
     ];
 
@@ -180,10 +187,12 @@ class _PostCardState extends State<PostCard> with Likes<PostCard> {
       Row(children: [
         IconButton(onPressed: like, icon: Icon(liked ? Icons.favorite : Icons.favorite_border, color: liked ? const Color(0xFFFF2D55) : null)),
         if (!hideLikes) Text('$likes'),
-        IconButton(onPressed: () => openComments(context, p), icon: const Icon(Icons.mode_comment_outlined)),
-        Text('${p['comment_count']}'),
-        IconButton(onPressed: () => sharePost(context, p), icon: const Icon(Icons.send_outlined)),
-        if (p['author'] != myId) MarkButton.repost(p),
+        if (p['comments_off'] != true) ...[
+          IconButton(onPressed: () => openComments(context, p), icon: const Icon(Icons.mode_comment_outlined)),
+          Text('${p['comment_count']}'),
+        ],
+        if (p['allow_share'] != false || p['author'] == myId) IconButton(onPressed: () => sharePost(context, p), icon: const Icon(Icons.send_outlined)),
+        if (p['author'] != myId && p['allow_repost'] != false) MarkButton.repost(p),
         const Spacer(),
         MarkButton.save(p),
       ]),

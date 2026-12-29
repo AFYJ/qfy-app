@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data.dart';
+import 'publishing.dart';
 import 'session.dart';
 import 'social.dart';
 import 'stories.dart';
@@ -144,6 +145,13 @@ class _SettingsState extends State<Settings> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('الإعدادات والخصوصية')),
         body: ListView(children: [
+          header('النشر'),
+          ListTile(
+              leading: const Icon(Icons.tune),
+              title: const Text('إعدادات النشر'),
+              subtitle: const Text('الجمهور والتعليقات والمشاركة والأرشيف'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PublishSettings()))),
           header('الخصوصية'),
           SwitchListTile(
               secondary: const Icon(Icons.lock_outline),

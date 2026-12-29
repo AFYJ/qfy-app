@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'activity.dart';
 import 'chat.dart';
@@ -11,6 +9,7 @@ import 'live.dart';
 import 'marks.dart';
 import 'notify.dart';
 import 'push.dart';
+import 'camera.dart';
 import 'editor.dart';
 import 'media.dart';
 import 'profile.dart';
@@ -55,7 +54,7 @@ class _ShellState extends State<Shell> {
         labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
         onDestinationSelected: (i) {
           if (i == 2) {
-            choose();
+            create('post');
             return;
           }
           if (i == 3) muted.value = false;
@@ -77,45 +76,10 @@ class _ShellState extends State<Shell> {
     );
   }
 
-  Future<void> choose() async {
-    final kind = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final k in const [('post', 'منشور', Icons.photo_outlined), ('story', 'قصة', Icons.auto_awesome), ('reel', 'مقطع قصير', Icons.smart_display_outlined)])
-            ListTile(leading: Icon(k.$3), title: Text(k.$2), onTap: () => Navigator.pop(context, k.$1)),
-        ]),
-      ),
-    );
-    if (kind != null) await create(kind);
-  }
-
   Future<void> create(String kind) async {
-    final source = await showModalBottomSheet<(ImageSource, bool)>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (kind != 'reel') ListTile(leading: const Icon(Icons.photo_camera), title: const Text('التقاط صورة'), onTap: () => Navigator.pop(context, (ImageSource.camera, false))),
-          ListTile(leading: const Icon(Icons.videocam), title: const Text('تسجيل فيديو'), onTap: () => Navigator.pop(context, (ImageSource.camera, true))),
-          if (kind != 'reel') ListTile(leading: const Icon(Icons.image), title: const Text('صورة من المعرض'), onTap: () => Navigator.pop(context, (ImageSource.gallery, false))),
-          ListTile(leading: const Icon(Icons.video_library), title: const Text('فيديو من المعرض'), onTap: () => Navigator.pop(context, (ImageSource.gallery, true))),
-        ]),
-      ),
-    );
-    if (source == null) return;
-    final picker = ImagePicker();
-    final file = source.$2
-        ? await picker.pickVideo(source: source.$1, maxDuration: const Duration(seconds: 60))
-        : await picker.pickImage(source: source.$1, maxWidth: 1440, maxHeight: 1920, imageQuality: 85);
-    if (file == null || !mounted) return;
-    if (await File(file.path).length() > 50 * 1024 * 1024) {
-      if (mounted) toast(context, 'الملف أكبر من 50 ميغابايت');
-      return;
-    }
-    if (!mounted) return;
-    final done = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => Editor(File(file.path), video: source.$2, kind: kind)));
+    final shot = await openCamera(context, kind: kind);
+    if (shot == null || !mounted) return;
+    final done = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => Editor(shot.file, video: shot.video, kind: shot.kind)));
     if (done == true && mounted) {
       setState(() {
         version++;
@@ -407,8 +371,8 @@ class _ReelPageState extends State<ReelPage> with Likes<ReelPage> {
         child: Column(children: [
           side(liked ? Icons.favorite : Icons.favorite_border, hideLikes ? '' : '$likes', like, liked ? const Color(0xFFFF2D55) : Colors.white),
           side(Icons.mode_comment_outlined, '${post['comment_count']}', () => openComments(context, post)),
-          side(Icons.send_outlined, '', () => sharePost(context, post)),
-          if (post['author'] != myId) MarkButton.repost(post, color: Colors.white, size: 30),
+          if (post['allow_share'] != false || post['author'] == myId) side(Icons.send_outlined, '', () => sharePost(context, post)),
+          if (post['author'] != myId && post['allow_repost'] != false) MarkButton.repost(post, color: Colors.white, size: 30),
           MarkButton.save(post, color: Colors.white, size: 30),
           const MuteButton(),
           PopupMenuButton<String>(

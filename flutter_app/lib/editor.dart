@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:video_player/video_player.dart';
 import 'data.dart';
 import 'media.dart';
+import 'publishing.dart';
 
 /// التعديل قبل النشر: الأبعاد، التكبير والتحريك، الكتابة والملصقات
 class Editor extends StatefulWidget {
@@ -29,6 +30,9 @@ class _EditorState extends State<Editor> {
   int hours = 24;
   String audience = '';
   int? selected;
+  Json? prefs;
+  final location = TextEditingController();
+  final alt = TextEditingController();
 
   double get ratio => chosen ?? (original ?? 4 / 5).clamp(widget.kind == 'post' ? .8 : .5, 1.91);
   Json get frame => {'r': ratio, 'fit': fill ? 'cover' : 'contain', 'x': x, 'y': y, 'z': zoom};
@@ -37,6 +41,11 @@ class _EditorState extends State<Editor> {
   void initState() {
     super.initState();
     widget.video ? loadVideo() : loadImage();
+    if (widget.kind != 'story') {
+      loadPrefs().then((p) {
+        if (mounted) setState(() => prefs = p);
+      });
+    }
   }
 
   Future<void> loadVideo() async {
@@ -62,6 +71,8 @@ class _EditorState extends State<Editor> {
   void dispose() {
     player?.dispose();
     caption.dispose();
+    location.dispose();
+    alt.dispose();
     super.dispose();
   }
 
@@ -125,6 +136,9 @@ class _EditorState extends State<Editor> {
         frame: widget.video ? frame : {'r': ratio},
         hours: hours,
         audience: audience,
+        extra: widget.kind == 'story'
+            ? const {}
+            : {...prefColumns(prefs!), 'location': location.text.trim(), if (!widget.video) 'alt': alt.text.trim()},
       );
     });
     if (!mounted) return;
@@ -181,7 +195,7 @@ class _EditorState extends State<Editor> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('تعديل'), actions: [TextButton(onPressed: busy ? null : send, child: Text(busy ? 'جارٍ النشر…' : 'نشر'))]),
+        appBar: AppBar(title: const Text('تعديل'), actions: [TextButton(onPressed: busy || (widget.kind != 'story' && prefs == null) ? null : send, child: Text(busy ? 'جارٍ النشر…' : 'نشر'))]),
         body: ListView(padding: const EdgeInsets.all(12), children: [
           if (busy) const LinearProgressIndicator(),
           SizedBox(height: MediaQuery.of(context).size.height * .5, child: Center(child: stage())),
@@ -231,6 +245,17 @@ class _EditorState extends State<Editor> {
             ]),
           ],
           TextField(controller: caption, maxLength: 2200, minLines: 1, maxLines: 3, decoration: const InputDecoration(labelText: 'الوصف والهاشتاكات')),
+          if (widget.kind != 'story') ...[
+            TextField(controller: location, maxLength: 80, decoration: const InputDecoration(labelText: 'الموقع (اختياري)')),
+            if (!widget.video) TextField(controller: alt, maxLength: 500, decoration: const InputDecoration(labelText: 'وصف الصورة لقارئ الشاشة (اختياري)')),
+            if (prefs != null)
+              ExpansionTile(
+                leading: const Icon(Icons.tune),
+                title: const Text('إعدادات النشر'),
+                subtitle: Text(audiences.firstWhere((a) => a.$1 == prefs!['audience'], orElse: () => audiences.first).$2),
+                children: [PrefControls(prefs!, onChanged: (k, v) => setState(() => prefs = {...prefs!, k: v}))],
+              ),
+          ],
         ]),
       );
 }

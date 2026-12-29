@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'call.dart';
+import 'camera.dart';
 import 'data.dart';
 import 'live.dart';
 import 'media.dart';
@@ -226,9 +226,9 @@ class _InboxState extends State<Inbox> {
                         ? const CircleAvatar(radius: 5, backgroundColor: Color(0xFFF50263))
                         : IconButton(
                             onPressed: () async {
-                              final file = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 1440, maxHeight: 1920, imageQuality: 85);
-                              if (file == null || !context.mounted) return;
-                              await attempt(context, () => sendMessage(c.peer['id'] as String, kind: 'image', file: File(file.path)));
+                              final shot = await openCamera(context);
+                              if (shot == null || !context.mounted) return;
+                              await attempt(context, () => sendMessage(c.peer['id'] as String, kind: shot.video ? 'video' : 'image', file: shot.file));
                               await load();
                             },
                             icon: const Icon(Icons.photo_camera_outlined)),
@@ -485,36 +485,29 @@ class _ChatScreenState extends State<ChatScreen> {
     await send(kind: 'audio', file: File(path));
   }
 
-  Future<void> media(ImageSource source, {bool video = false, bool once = false}) async {
-    final picker = ImagePicker();
-    final file = video
-        ? await picker.pickVideo(source: source, maxDuration: const Duration(seconds: 60))
-        : await picker.pickImage(source: source, maxWidth: 1440, maxHeight: 1920, imageQuality: 85);
-    if (file == null || !mounted) return;
-    if (await File(file.path).length() > 25 * 1024 * 1024) {
+  /// الكاميرا ومنها المعرض
+  Future<void> media({bool once = false}) async {
+    final shot = await openCamera(context);
+    if (shot == null || !mounted) return;
+    if (await shot.file.length() > 25 * 1024 * 1024) {
       if (mounted) toast(context, 'الملف أكبر من 25 ميغابايت');
       return;
     }
-    await send(kind: video ? 'video' : 'image', file: File(file.path), once: once);
+    await send(kind: shot.video ? 'video' : 'image', file: shot.file, once: once);
   }
 
   Future<void> attach() async {
-    final choice = await showModalBottomSheet<(ImageSource, bool, bool)>(
+    final once = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final o in const [
-            ('صورة من المعرض', Icons.image_outlined, (ImageSource.gallery, false, false)),
-            ('فيديو من المعرض', Icons.video_library_outlined, (ImageSource.gallery, true, false)),
-            ('تسجيل فيديو', Icons.videocam_outlined, (ImageSource.camera, true, false)),
-            ('صورة مؤقتة (تُفتح مرة واحدة)', Icons.timer_outlined, (ImageSource.camera, false, true)),
-          ])
-            ListTile(leading: Icon(o.$2), title: Text(o.$1), onTap: () => Navigator.pop(context, o.$3)),
+          ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('الكاميرا والمعرض'), onTap: () => Navigator.pop(context, false)),
+          ListTile(leading: const Icon(Icons.timer_outlined), title: const Text('صورة أو فيديو يُفتح مرة واحدة'), onTap: () => Navigator.pop(context, true)),
         ]),
       ),
     );
-    if (choice != null) await media(choice.$1, video: choice.$2, once: choice.$3);
+    if (once != null) await media(once: once);
   }
 
   Future<void> stickers() async {
@@ -768,7 +761,7 @@ class _ChatScreenState extends State<ChatScreen> {
       child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
         IconButton.filled(
             style: IconButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white),
-            onPressed: () => media(ImageSource.camera),
+            onPressed: media,
             icon: const Icon(Icons.photo_camera)),
         Expanded(
           child: TextField(

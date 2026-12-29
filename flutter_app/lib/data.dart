@@ -89,7 +89,7 @@ List<String> tagsOf(String text) => {
     }.take(30).toList();
 
 Future<void> publish(
-    {required File file, required bool video, required String kind, required String caption, List<Json> overlays = const [], Json frame = const {}, int hours = 24, String audience = ''}) async {
+    {required File file, required bool video, required String kind, required String caption, List<Json> overlays = const [], Json frame = const {}, int hours = 24, String audience = '', Json extra = const {}}) async {
   final id = newId();
   final png = file.path.endsWith('.png');
   final ext = video ? 'mp4' : (png ? 'png' : 'jpg');
@@ -109,6 +109,7 @@ Future<void> publish(
       'frame': frame,
       if (schema3 && kind == 'story' && hours != 24) 'expires_at': DateTime.now().toUtc().add(Duration(hours: hours)).toIso8601String(),
       if (schema3 && kind == 'story' && audience.isNotEmpty) 'audience': audience,
+      ...extra,
     });
   } catch (_) {
     await sb.storage.from('media').remove([path]);
