@@ -39,7 +39,7 @@ jobs:
           export SUPABASE_ACCESS_TOKEN="${SUPABASE_ACCESS_TOKEN//[[:space:]]/}"
           jq -n --arg a "$(echo "$FIREBASE_SERVICE_ACCOUNT" | jq -c .)" --arg p "$PUSH_SECRET" '[{name:"FIREBASE_SERVICE_ACCOUNT",value:$a},{name:"PUSH_SECRET",value:$p}]' |
             curl -fsS -o /dev/null -X POST "https://api.supabase.com/v1/projects/$REF/secrets" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data-binary @-
-          supabase functions deploy push --project-ref "$REF" --no-verify-jwt --use-api
+          supabase functions deploy push --project-ref "$REF" --no-verify-jwt --use-api --yes
       - name: Test
         run: |
           sleep 20
