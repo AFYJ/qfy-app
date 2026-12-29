@@ -4,7 +4,7 @@ root = pathlib.Path('android/app')
 m = root / 'src/main/AndroidManifest.xml'
 s = m.read_text()
 s = s.replace('android:label="qfy"', 'android:label="QFY"')
-s = s.replace('<application', ''.join(f'<uses-permission android:name="android.permission.{p}"/>\n    ' for p in ['INTERNET', 'RECORD_AUDIO', 'CAMERA', 'MODIFY_AUDIO_SETTINGS', 'ACCESS_NETWORK_STATE']) + '<uses-feature android:name="android.hardware.camera" android:required="false"/>\n    <application', 1)
+s = s.replace('<application', ''.join(f'<uses-permission android:name="android.permission.{p}"/>\n    ' for p in ['INTERNET', 'RECORD_AUDIO', 'CAMERA', 'MODIFY_AUDIO_SETTINGS', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS']) + '<uses-feature android:name="android.hardware.camera" android:required="false"/>\n    <application', 1)
 s = s.replace('</activity>', '''    <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
@@ -54,6 +54,12 @@ package = main.read_text().splitlines()[0]
 main.write_text(package + '''
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Build
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -86,6 +92,29 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qfy/notify").setMethodCallHandler { call, result ->
+            if (call.method == "ask") {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 8)
+                }
+            } else {
+                val manager = getSystemService(NotificationManager::class.java)
+                val builder = if (Build.VERSION.SDK_INT >= 26) {
+                    manager.createNotificationChannel(NotificationChannel("qfy", "QFY", NotificationManager.IMPORTANCE_HIGH))
+                    Notification.Builder(this, "qfy")
+                } else {
+                    Notification.Builder(this).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL)
+                }
+                val open = packageManager.getLaunchIntentForPackage(packageName)!!.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                builder.setSmallIcon(android.R.drawable.ic_dialog_email)
+                    .setContentTitle(call.argument<String>("title"))
+                    .setContentText(call.argument<String>("body"))
+                    .setAutoCancel(true)
+                    .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
+                manager.notify(call.argument<Int>("id")!!, builder.build())
+            }
+            result.success(null)
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qfy/jpeg").setMethodCallHandler { call, result ->
             val path = call.arguments as String
             pool.execute {

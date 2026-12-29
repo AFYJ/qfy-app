@@ -6,6 +6,7 @@ import 'auth.dart';
 import 'call.dart';
 import 'home.dart';
 import 'live.dart';
+import 'notify.dart';
 import 'session.dart';
 
 const navy = Color(0xFF050F2E);
@@ -76,6 +77,7 @@ class _GateState extends State<Gate> {
       clearCaches();
       live.start(user?.id);
       calls.listen(user?.id);
+      listenNotifications(user?.id);
     }
     shownFor = user?.id;
     Widget next;

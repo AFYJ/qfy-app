@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'data.dart';
+import 'marks.dart';
 import 'media.dart';
 import 'chat.dart';
 import 'stories.dart';
@@ -142,6 +143,15 @@ class _PostCardState extends State<PostCard> with Likes<PostCard> {
     final author = p['profile'] as Json;
     final video = p['media_type'] == 'video';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (p['reposter'] != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: Row(children: [
+            const Icon(Icons.repeat, size: 15, color: Colors.grey),
+            const SizedBox(width: 6),
+            Text('أعاد ${p['reposter']} النشر', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+          ]),
+        ),
       ListTile(
         leading: Avatar(author, size: 36),
         title: Text(author['username'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -173,6 +183,9 @@ class _PostCardState extends State<PostCard> with Likes<PostCard> {
         IconButton(onPressed: () => openComments(context, p), icon: const Icon(Icons.mode_comment_outlined)),
         Text('${p['comment_count']}'),
         IconButton(onPressed: () => sharePost(context, p), icon: const Icon(Icons.send_outlined)),
+        if (p['author'] != myId) MarkButton.repost(p),
+        const Spacer(),
+        MarkButton.save(p),
       ]),
       if ((p['caption'] as String).isNotEmpty)
         Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text('${author['username']}  ${p['caption']}')),

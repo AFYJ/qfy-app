@@ -47,7 +47,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int followers = 0, following = 0;
   String? state;
   bool failed = false;
-  bool reels = false;
+  int section = 0;
+  List<Json> reposts = [], bookmarks = [];
   int revision = 0;
 
   bool get mine => widget.userId == myId;
@@ -92,6 +93,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } catch (e) {
       if (mounted) setState(() => failed = true);
     }
+    await loadMarked();
+  }
+
+  Future<List<Json>> marked(String table) async {
+    final rows = await sb.from(table).select('post:posts($postColumns)').eq('user_id', widget.userId).order('created_at', ascending: false).limit(60);
+    return [
+      for (final r in rows)
+        if (r['post'] != null && (r['post'] as Map)['archived'] != true && (r['post'] as Map)['kind'] != 'story') (r['post'] as Map).cast<String, dynamic>()
+    ];
+  }
+
+  /// المحفوظات لا يراها إلا صاحبها
+  Future<void> loadMarked() async {
+    try {
+      final a = await marked('reposts');
+      final b = mine ? await marked('saves') : <Json>[];
+      if (mounted) {
+        setState(() {
+          reposts = a;
+          bookmarks = b;
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> follow() async {
@@ -142,6 +166,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
     }
     final locked = !mine && p['is_private'] == true && state != 'active';
+    final shown = locked
+        ? <Json>[]
+        : section == 2
+            ? reposts
+            : section == 3
+                ? bookmarks
+                : [for (final x in posts) if ((x['kind'] == 'reel') == (section == 1)) x];
+    const nothing = ['لا توجد منشورات بعد', 'لا توجد مقاطع بعد', 'لم يُعد نشر شيء بعد', 'لا توجد محفوظات بعد'];
     return Scaffold(
       appBar: AppBar(
         title: mine
@@ -194,24 +226,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ]),
                 const SizedBox(height: 8),
                 if (!locked && schema3) Highlights(widget.userId, version: revision),
-                SegmentedButton<bool>(
+                SegmentedButton<int>(
                   showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: false, icon: Icon(Icons.grid_on), label: Text('المنشورات')),
-                    ButtonSegment(value: true, icon: Icon(Icons.smart_display_outlined), label: Text('المقاطع')),
+                  segments: [
+                    const ButtonSegment(value: 0, icon: Icon(Icons.grid_on), tooltip: 'المنشورات'),
+                    const ButtonSegment(value: 1, icon: Icon(Icons.smart_display_outlined), tooltip: 'المقاطع'),
+                    const ButtonSegment(value: 2, icon: Icon(Icons.repeat), tooltip: 'المعاد نشرها'),
+                    if (mine) const ButtonSegment(value: 3, icon: Icon(Icons.bookmark_border), tooltip: 'المحفوظات'),
                   ],
-                  selected: {reels},
-                  onSelectionChanged: (v) => setState(() => reels = v.first),
+                  selected: {section},
+                  onSelectionChanged: (v) {
+                    setState(() => section = v.first);
+                    if (section >= 2) loadMarked();
+                  },
                 ),
                 if (locked) const Padding(padding: EdgeInsets.all(30), child: Text('هذا الحساب خاص. تابعه لترى منشوراته', textAlign: TextAlign.center)),
               ]),
             ),
           ),
-          if (!locked && !posts.any((x) => (x['kind'] == 'reel') == reels))
-            SliverToBoxAdapter(
-              child: Padding(padding: const EdgeInsets.all(48), child: Text(reels ? 'لا توجد مقاطع بعد' : 'لا توجد منشورات بعد', textAlign: TextAlign.center)),
-            ),
-          PostGrid(locked ? const [] : [for (final x in posts) if ((x['kind'] == 'reel') == reels) x]),
+          if (!locked && shown.isEmpty)
+            SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(48), child: Text(nothing[section], textAlign: TextAlign.center))),
+          PostGrid(shown),
         ]),
       ),
     );

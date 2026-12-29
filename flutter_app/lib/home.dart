@@ -8,6 +8,8 @@ import 'activity.dart';
 import 'chat.dart';
 import 'data.dart';
 import 'live.dart';
+import 'marks.dart';
+import 'notify.dart';
 import 'editor.dart';
 import 'media.dart';
 import 'profile.dart';
@@ -26,6 +28,13 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int tab = 0;
   int version = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    askNotifications();
+    loadMarks();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -126,6 +135,7 @@ class Feed extends StatefulWidget {
 class _FeedState extends State<Feed> {
   List<Json>? posts;
   bool more = false, loadingMore = false;
+  String? oldest;
   List<String> feedIds = [];
   Json? me;
   bool failed = false;
@@ -133,6 +143,7 @@ class _FeedState extends State<Feed> {
   late final RealtimeChannel notes;
   late final List<StreamSubscription<Object?>> feeds;
   Timer? countWait;
+  bool counted = false;
 
   @override
   void initState() {
@@ -166,6 +177,8 @@ class _FeedState extends State<Feed> {
       final m = [for (final r in rows) if (!quiet.contains(r['sender'])) r];
       final n = await sb.from('notifications').select('id').eq('user_id', myId).eq('read', false);
       if (!mounted) return;
+      if (counted && n.length > unreadNotes) notify('activity', 'QFY', 'لديك إشعار جديد');
+      counted = true;
       setState(() {
         unreadMessages = m.length;
         unreadNotes = n.length;
@@ -192,8 +205,10 @@ class _FeedState extends State<Feed> {
       if (!mounted) return;
       setState(() {
         feedIds = ids;
-        posts = results[0] as List<Json>;
-        more = posts!.length == 10;
+        final first = results[0] as ({List<Json> items, bool more, String? oldest});
+        posts = first.items;
+        more = first.more;
+        oldest = first.oldest;
         me = results[2] as Json;
         failed = false;
       });
@@ -202,22 +217,40 @@ class _FeedState extends State<Feed> {
     }
   }
 
-  /// عشرة منشورات في كل مرة لتقليل استهلاك الإنترنت
-  Future<List<Json>> page(List<String> ids, [String? before]) {
+  /// عشرة منشورات في كل مرة، ومعها ما أعاد المتابَعون نشره في نفس الفترة
+  Future<({List<Json> items, bool more, String? oldest})> page(List<String> ids, [String? before]) async {
     var q = sb.from('posts').select(postColumns).inFilter('author', ids).inFilter('kind', ['post', 'reel']).eq('archived', false);
     if (before != null) q = q.lt('created_at', before);
-    return q.order('created_at', ascending: false).limit(10);
+    final own = await q.order('created_at', ascending: false).limit(10);
+    final full = own.length == 10;
+    final last = own.isEmpty ? null : own.last['created_at'] as String;
+    final items = [for (final p in own) {...p, 'feed_at': p['created_at']}];
+    try {
+      var r = sb.from('reposts').select('created_at, profile:profiles(username), post:posts($postColumns)').inFilter('user_id', ids);
+      if (before != null) r = r.lt('created_at', before);
+      if (full) r = r.gte('created_at', last!);
+      for (final row in await r.order('created_at', ascending: false).limit(20)) {
+        final p = row['post'];
+        if (p is! Map || p['archived'] == true) continue;
+        if (items.any((x) => x['id'] == p['id'])) continue;
+        items.add({...p.cast<String, dynamic>(), 'reposter': (row['profile'] as Map)['username'], 'feed_at': row['created_at']});
+      }
+    } catch (_) {}
+    items.sort((a, b) => DateTime.parse(b['feed_at'] as String).compareTo(DateTime.parse(a['feed_at'] as String)));
+    return (items: items, more: full, oldest: last);
   }
 
   Future<void> next() async {
-    if (loadingMore || !more || posts == null || posts!.isEmpty) return;
+    if (loadingMore || !more || posts == null || oldest == null) return;
     loadingMore = true;
     try {
-      final list = await page(feedIds, posts!.last['created_at'] as String);
+      final result = await page(feedIds, oldest);
       if (mounted) {
+        final have = {for (final p in posts!) p['id']};
         setState(() {
-          posts = [...posts!, ...list];
-          more = list.length == 10;
+          posts = [...posts!, for (final p in result.items) if (!have.contains(p['id'])) p];
+          more = result.more;
+          oldest = result.oldest;
         });
       }
     } catch (_) {}
@@ -373,6 +406,8 @@ class _ReelPageState extends State<ReelPage> with Likes<ReelPage> {
           side(liked ? Icons.favorite : Icons.favorite_border, hideLikes ? '' : '$likes', like, liked ? const Color(0xFFFF2D55) : Colors.white),
           side(Icons.mode_comment_outlined, '${post['comment_count']}', () => openComments(context, post)),
           side(Icons.send_outlined, '', () => sharePost(context, post)),
+          if (post['author'] != myId) MarkButton.repost(post, color: Colors.white, size: 30),
+          MarkButton.save(post, color: Colors.white, size: 30),
           const MuteButton(),
           PopupMenuButton<String>(
             iconColor: Colors.white,

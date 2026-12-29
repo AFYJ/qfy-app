@@ -1,0 +1,17 @@
+alter table public.messages add column if not exists reactions jsonb not null default '{}';
+create or replace function public.react(msg uuid, emoji text) returns void language sql security definer set search_path = public as $$ update messages set reactions = case when emoji = '' then reactions - auth.uid()::text else reactions || jsonb_build_object(auth.uid()::text, emoji) end where id = msg and auth.uid() in (sender, recipient) and char_length(emoji) <= 8 and mfa_ok() and not is_blocked(sender, recipient) $$;
+revoke all on function public.react(uuid, text) from public, anon;
+grant execute on function public.react(uuid, text) to authenticated;
+create table if not exists public.reposts (post_id uuid references public.posts(id) on delete cascade, user_id uuid references public.profiles(id) on delete cascade, created_at timestamptz not null default now(), primary key (post_id, user_id));
+alter table public.reposts enable row level security;
+revoke all on public.reposts from anon, authenticated;
+grant select, delete on public.reposts to authenticated;
+grant insert (post_id, user_id) on public.reposts to authenticated;
+drop policy if exists mfa on public.reposts;
+create policy mfa on public.reposts as restrictive for all to authenticated using (public.mfa_ok()) with check (public.mfa_ok());
+drop policy if exists rp_sel on public.reposts;
+create policy rp_sel on public.reposts for select to authenticated using (public.can_see(user_id) and exists(select 1 from public.posts p where p.id = post_id));
+drop policy if exists rp_ins on public.reposts;
+create policy rp_ins on public.reposts for insert to authenticated with check (user_id = auth.uid() and exists(select 1 from public.posts p where p.id = post_id and p.author <> auth.uid() and p.kind in ('post', 'reel')));
+drop policy if exists rp_del on public.reposts;
+create policy rp_del on public.reposts for delete to authenticated using (user_id = auth.uid());

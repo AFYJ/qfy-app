@@ -1,6 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -10,6 +10,8 @@ import 'call.dart';
 import 'data.dart';
 import 'live.dart';
 import 'media.dart';
+import 'notify.dart';
+import 'swipe.dart';
 import 'settings.dart';
 import 'social.dart';
 import 'stories.dart';
@@ -241,6 +243,10 @@ class _InboxState extends State<Inbox> {
 
 const chatColors = [Color(0xFF0A5BFF), Color(0xFF7B2FF7), Color(0xFFE1306C), Color(0xFF00A884), Color(0xFFF77737), Color(0xFF37404F)];
 
+const reactionChoices = ['❤️', '😂', '😮', '😢', '😡', '👍'];
+
+bool sameRow(Json a, Json b) => a.length == b.length && a.keys.every((k) => jsonEncode(a[k]) == jsonEncode(b[k]));
+
 class ChatScreen extends StatefulWidget {
   const ChatScreen(this.peer, {super.key});
   final Json peer;
@@ -275,6 +281,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     messages = chatCache[peerId];
+    openPeer = peerId;
     feeds = [live.messages.listen(apply), live.gone.listen(gone), live.resync.listen((_) => catchUp())];
     final ids = [myId, peerId]..sort();
     pair = sb.channel('pair:${ids[0]}:${ids[1]}', opts: const RealtimeChannelConfig(private: true)).onBroadcast(event: 'typing', callback: peerTyping);
@@ -331,7 +338,7 @@ class _ChatScreenState extends State<ChatScreen> {
       for (final m in messages!) {
         final now = fresh.remove(m['id']);
         if (now != null) {
-          if (now['read_at'] != m['read_at'] || now['opened_at'] != m['opened_at']) changed = true;
+          if (!sameRow(now, m)) changed = true;
           next.add(now);
         } else if (m['pending'] != true && rows.isNotEmpty && !at(m).isBefore(at(rows.last)) && !at(m).isAfter(at(rows.first))) {
           changed = true; // حُذفت
@@ -359,6 +366,7 @@ class _ChatScreenState extends State<ChatScreen> {
       s.cancel();
     }
     poll.cancel();
+    if (openPeer == peerId) openPeer = null;
     typingEnd?.cancel();
     typing.dispose();
     sb.removeChannel(pair);
@@ -381,9 +389,14 @@ class _ChatScreenState extends State<ChatScreen> {
     final other = m['sender'] == myId ? m['recipient'] : m['sender'];
     if (!mounted || other != peerId || messages == null || !keep(m)) return;
     // نفس الرسالة تصل من قناتين
+    var known = false;
     for (final x in messages!) {
-      if (x['id'] == m['id'] && mapEquals(x, m)) return;
+      if (x['id'] != m['id']) continue;
+      if (sameRow(x, m)) return;
+      known = true;
     }
+    // تعديل على رسالة أقدم من المعروض لا يُدرجها في غير موضعها
+    if (!known && older && messages!.isNotEmpty && DateTime.parse(m['created_at'] as String).isBefore(DateTime.parse(messages!.last['created_at'] as String))) return;
     if (m['sender'] == peerId) typing.value = false;
     bool echo(Json x) => m['sender'] == myId && x['pending'] == true && x['kind'] == m['kind'] && x['body'] == m['body'];
     put([m, ...messages!.where((x) => x['id'] != m['id'] && !echo(x))]);
@@ -535,6 +548,18 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
+  Map<String, dynamic> reactionsOf(Json m) => m['reactions'] is Map ? Map<String, dynamic>.from(m['reactions'] as Map) : {};
+
+  /// الضغط على نفس التعبير يزيله
+  Future<void> react(Json m, String emoji) async {
+    if (m['pending'] == true) return;
+    final mine = reactionsOf(m);
+    final next = mine[myId] == emoji ? '' : emoji;
+    next.isEmpty ? mine.remove(myId) : mine[myId] = next;
+    put([for (final x in messages!) x['id'] == m['id'] ? {...x, 'reactions': mine} : x]);
+    if (!await attempt(context, () => sb.rpc<void>('react', params: {'msg': m['id'], 'emoji': next}))) await catchUp();
+  }
+
   Future<void> options(Json m) async {
     if (m['pending'] == true) return;
     final mine = m['sender'] == myId;
@@ -544,6 +569,9 @@ class _ChatScreenState extends State<ChatScreen> {
       showDragHandle: true,
       builder: (context) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+            for (final e in reactionChoices) TextButton(style: TextButton.styleFrom(minimumSize: const Size(44, 44), padding: EdgeInsets.zero), onPressed: () => Navigator.pop(context, e), child: Text(e, style: const TextStyle(fontSize: 26))),
+          ]),
           ListTile(leading: const Icon(Icons.reply), title: const Text('رد'), onTap: () => Navigator.pop(context, 'reply')),
           if (forwardable) ListTile(leading: const Icon(Icons.shortcut), title: const Text('إعادة توجيه'), onTap: () => Navigator.pop(context, 'forward')),
           if (m['kind'] == 'text') ListTile(leading: const Icon(Icons.copy), title: const Text('نسخ'), onTap: () => Navigator.pop(context, 'copy')),
@@ -554,6 +582,7 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
     if (choice == null || !mounted) return;
+    if (reactionChoices.contains(choice)) return react(m, choice);
     switch (choice) {
       case 'reply':
         setState(() => replyTo = m);
@@ -672,20 +701,12 @@ class _ChatScreenState extends State<ChatScreen> {
         content(m, ink),
       ]),
     );
-    return GestureDetector(
+    final reactions = reactionsOf(m).values.map((v) => '$v').toList();
+    final line = GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () {
-        if (selected.isNotEmpty) {
-          setState(() => selected.contains(id) ? selected.remove(id) : selected.add(id));
-        } else {
-          toast(context, when(m['created_at'] as String));
-        }
-      },
+      onTap: selected.isEmpty ? null : () => setState(() => selected.contains(id) ? selected.remove(id) : selected.add(id)),
+      onDoubleTap: () => react(m, '❤️'),
       onLongPress: () => options(m),
-      // السحب جانبياً للرد
-      onHorizontalDragEnd: (d) {
-        if ((d.primaryVelocity ?? 0).abs() > 250 && m['pending'] != true) setState(() => replyTo = m);
-      },
       child: Container(
         color: selected.contains(id) ? color.withAlpha(40) : null,
         padding: EdgeInsets.fromLTRB(8, 1.5, 8, lastOfGroup ? 8 : 1.5),
@@ -694,10 +715,27 @@ class _ChatScreenState extends State<ChatScreen> {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             if (!mine) SizedBox(width: 34, child: lastOfGroup ? Avatar(widget.peer, size: 28, story: false) : null),
-            Opacity(opacity: m['pending'] == true ? .55 : 1, child: box),
+            Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Opacity(opacity: m['pending'] == true ? .55 : 1, child: box),
+              if (reactions.isNotEmpty)
+                GestureDetector(
+                  onTap: () => react(m, (reactionsOf(m)[myId] ?? reactions.first) as String),
+                  child: Container(
+                    margin: const EdgeInsets.only(top: 2),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(14), border: Border.all(color: scheme.surface, width: 1.5)),
+                    child: Text('${reactions.toSet().join()}${reactions.length > 1 ? ' ${reactions.length}' : ''}', style: const TextStyle(fontSize: 14)),
+                  ),
+                ),
+            ]),
           ],
         ),
       ),
+    );
+    return SwipeRow(
+      time: when(m['created_at'] as String),
+      onReply: m['pending'] == true ? null : () => setState(() => replyTo = m),
+      child: line,
     );
   }
 
