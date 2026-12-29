@@ -124,6 +124,6 @@ class Splash extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: navy,
-        body: Center(child: Image.asset('assets/logo.png', width: 140)),
+        body: const Center(child: Text('Take time', textDirection: TextDirection.ltr, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 36, letterSpacing: 1))),
       );
 }

@@ -15,7 +15,7 @@ class AuthFrame extends StatelessWidget {
           body: SafeArea(
             child: Center(
               child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(28), children: [
-                Center(child: ClipRRect(borderRadius: BorderRadius.circular(30), child: Image.asset('assets/logo.png', width: 120))),
+                const Center(child: Text('Take time', textDirection: TextDirection.ltr, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 36, letterSpacing: 1))),
                 const SizedBox(height: 24),
                 ...children,
               ]),
