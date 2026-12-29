@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'activity.dart';
 import 'chat.dart';
 import 'data.dart';
+import 'live.dart';
 import 'editor.dart';
 import 'media.dart';
 import 'profile.dart';
@@ -128,22 +130,32 @@ class _FeedState extends State<Feed> {
   Json? me;
   bool failed = false;
   int unreadMessages = 0, unreadNotes = 0;
-  late final List<RealtimeChannel> channels;
+  late final RealtimeChannel notes;
+  late final List<StreamSubscription<Object?>> feeds;
+  Timer? countWait;
 
   @override
   void initState() {
     super.initState();
-    channels = [watch('messages', 'recipient', counts), watch('notifications', 'user_id', counts)];
+    notes = watch('notifications', 'user_id', counts);
+    feeds = [live.messages.listen((_) => countSoon()), live.gone.listen((_) => countSoon()), live.resync.listen((_) => countSoon())];
     load();
     counts();
   }
 
   @override
   void dispose() {
-    for (final c in channels) {
-      sb.removeChannel(c);
+    sb.removeChannel(notes);
+    for (final s in feeds) {
+      s.cancel();
     }
+    countWait?.cancel();
     super.dispose();
+  }
+
+  void countSoon() {
+    countWait?.cancel();
+    countWait = Timer(const Duration(milliseconds: 300), counts);
   }
 
   Future<void> counts() async {

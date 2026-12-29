@@ -283,8 +283,9 @@ Future<void> addToHighlight(BuildContext context, Json story) => attempt(context
 
 /// دوائر القصص المميزة في الملف الشخصي
 class Highlights extends StatefulWidget {
-  const Highlights(this.userId, {super.key});
+  const Highlights(this.userId, {super.key, this.version = 0});
   final String userId;
+  final int version;
 
   @override
   State<Highlights> createState() => _HighlightsState();
@@ -297,6 +298,12 @@ class _HighlightsState extends State<Highlights> {
   void initState() {
     super.initState();
     load();
+  }
+
+  @override
+  void didUpdateWidget(Highlights old) {
+    super.didUpdateWidget(old);
+    if (old.version != widget.version || old.userId != widget.userId) load();
   }
 
   Future<void> load() async {

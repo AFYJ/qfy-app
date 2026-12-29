@@ -10,3 +10,12 @@ alter table storage.objects enable row level security;
 create function storage.foldername(n text) returns text[] language sql immutable as $$ select (string_to_array(n,'/'))[1:array_length(string_to_array(n,'/'),1)-1] $$;
 grant usage on schema auth, storage, public to authenticated, anon;
 grant select,insert,delete on storage.objects to authenticated;
+-- بديل مبسط لخدمة Realtime
+create schema realtime;
+create table realtime.messages(topic text, event text, payload jsonb, extension text default 'broadcast');
+alter table realtime.messages enable row level security;
+create function realtime.topic() returns text language sql stable as $$ select current_setting('realtime.topic', true) $$;
+create function realtime.send(payload jsonb, event text, topic text, private boolean) returns void language sql security definer as
+$$ insert into realtime.messages(topic,event,payload) values (topic,event,payload) $$;
+grant usage on schema realtime to authenticated;
+grant select, insert on realtime.messages to authenticated;

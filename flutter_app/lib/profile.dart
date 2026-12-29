@@ -193,7 +193,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Expanded(child: OutlinedButton(onPressed: () => openChat(context, p), child: const Text('رسالة'))),
                   ]),
                 const SizedBox(height: 8),
-                if (!locked && schema3) Highlights(widget.userId, key: ValueKey('h${widget.userId}-${posts.length}-$revision')),
+                if (!locked && schema3) Highlights(widget.userId, version: revision),
                 SegmentedButton<bool>(
                   showSelectedIcon: false,
                   segments: const [

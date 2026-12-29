@@ -5,6 +5,7 @@ import 'data.dart';
 import 'auth.dart';
 import 'call.dart';
 import 'home.dart';
+import 'live.dart';
 import 'session.dart';
 
 const navy = Color(0xFF050F2E);
@@ -73,6 +74,7 @@ class _GateState extends State<Gate> {
     final user = sb.auth.currentUser;
     if (shownFor != user?.id) {
       clearCaches();
+      live.start(user?.id);
       calls.listen(user?.id);
     }
     shownFor = user?.id;

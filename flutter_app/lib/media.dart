@@ -79,7 +79,16 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(Media old) {
     super.didUpdateWidget(old);
-    if (old.hold != widget.hold) sync();
+    if (old.post['media_path'] != widget.post['media_path']) {
+      if (listener != null) stream?.removeListener(listener!);
+      listener = null;
+      video?.dispose();
+      video = null;
+      url = null;
+      load();
+    } else if (old.hold != widget.hold) {
+      sync();
+    }
   }
 
   @override

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -7,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'call.dart';
 import 'data.dart';
+import 'live.dart';
 import 'media.dart';
 import 'settings.dart';
 import 'social.dart';
@@ -34,27 +36,6 @@ Future<List<Json>> followedProfiles() async {
 void openChat(BuildContext context, Json peer) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatScreen(peer)));
 
-/// تغييرات رسائلي تصل صفاً صفاً دون إعادة تحميل المحادثة
-RealtimeChannel watchMessages({required void Function(Json) onRow, required void Function(String id) onGone}) {
-  var channel = sb.channel('chat-${newId()}');
-  for (final column in ['sender', 'recipient']) {
-    for (final event in [PostgresChangeEvent.insert, PostgresChangeEvent.update]) {
-      channel = channel.onPostgresChanges(
-          event: event,
-          schema: 'public',
-          table: 'messages',
-          filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: column, value: myId),
-          callback: (p) => onRow(p.newRecord));
-    }
-  }
-  return channel
-      .onPostgresChanges(event: PostgresChangeEvent.delete, schema: 'public', table: 'messages', callback: (p) {
-        final id = p.oldRecord['id'];
-        if (id is String) onGone(id);
-      })
-      .subscribe();
-}
-
 String when(String iso) {
   final t = DateTime.parse(iso).toLocal();
   final now = DateTime.now();
@@ -77,24 +58,32 @@ class _InboxState extends State<Inbox> {
   bool archived = false;
   String filter = '';
   Timer? wait;
-  late final RealtimeChannel channel;
+  late final Timer poll;
+  late final List<StreamSubscription<Object?>> feeds;
 
   @override
   void initState() {
     super.initState();
-    channel = watchMessages(onRow: (_) => soon(), onGone: (_) => soon());
+    feeds = [live.messages.listen((_) => soon()), live.gone.listen((_) => soon()), live.resync.listen((_) => soon())];
+    // احتياط عند انقطاع القناة الفورية
+    poll = Timer.periodic(const Duration(seconds: 8), (_) {
+      if (mounted && !live.online && live.foreground && (ModalRoute.of(context)?.isCurrent ?? true)) load();
+    });
     load();
   }
 
   void soon() {
     wait?.cancel();
-    wait = Timer(const Duration(milliseconds: 500), load);
+    wait = Timer(const Duration(milliseconds: 150), load);
   }
 
   @override
   void dispose() {
     wait?.cancel();
-    sb.removeChannel(channel);
+    poll.cancel();
+    for (final s in feeds) {
+      s.cancel();
+    }
     super.dispose();
   }
 
@@ -221,6 +210,7 @@ class _InboxState extends State<Inbox> {
                 if (list.isEmpty) const Padding(padding: EdgeInsets.all(48), child: Text('لا توجد رسائل', textAlign: TextAlign.center)),
                 for (final c in list)
                   ListTile(
+                    key: ValueKey(c.peer['id']),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
                     leading: Avatar(c.peer, size: 56),
                     title: Row(children: [
@@ -269,7 +259,15 @@ class _ChatScreenState extends State<ChatScreen> {
   Json? replyTo;
   bool sending = false, recording = false, older = false, loadingOlder = false;
   Color color = chatColors.first;
-  late final RealtimeChannel channel;
+  late final RealtimeChannel pair;
+  late final List<StreamSubscription<Object?>> feeds;
+  late final Timer poll;
+  final typing = ValueNotifier<bool>(false);
+  Timer? typingEnd;
+  DateTime typedAt = DateTime(2000);
+  String typed = '';
+  bool pairReady = false, catching = false;
+  int ticks = 0;
 
   String get peerId => widget.peer['id'] as String;
 
@@ -277,7 +275,16 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     messages = chatCache[peerId];
-    channel = watchMessages(onRow: apply, onGone: gone);
+    feeds = [live.messages.listen(apply), live.gone.listen(gone), live.resync.listen((_) => catchUp())];
+    final ids = [myId, peerId]..sort();
+    pair = sb.channel('pair:${ids[0]}:${ids[1]}', opts: const RealtimeChannelConfig(private: true)).onBroadcast(event: 'typing', callback: peerTyping);
+    pair.subscribe((status, _) => pairReady = status == RealtimeSubscribeStatus.subscribed);
+    text.addListener(announceTyping);
+    // كل ثلاث ثوانٍ عند انقطاع القناة الفورية، وكل عشرين ثانية للاطمئنان
+    poll = Timer.periodic(const Duration(seconds: 1), (_) {
+      ticks++;
+      if (ticks % (live.online ? 20 : 3) == 0 && mounted && live.foreground && (ModalRoute.of(context)?.isCurrent ?? true)) catchUp();
+    });
     scroll.addListener(() {
       if (scroll.position.pixels > scroll.position.maxScrollExtent - 300) loadOlder();
     });
@@ -290,9 +297,71 @@ class _ChatScreenState extends State<ChatScreen> {
     if (mounted && v != null && v < chatColors.length) setState(() => color = chatColors[v]);
   }
 
+  void peerTyping(Map<String, dynamic> p) {
+    final data = p['payload'] is Map ? p['payload'] as Map : p;
+    if (!mounted || data['from'] != peerId) return;
+    typingEnd?.cancel();
+    typing.value = data['stop'] != true;
+    if (typing.value) typingEnd = Timer(const Duration(seconds: 4), () => typing.value = false);
+  }
+
+  void announceTyping() {
+    final value = text.text;
+    if (value == typed) return;
+    typed = value;
+    if (!pairReady) return;
+    final stop = value.trim().isEmpty;
+    final now = DateTime.now();
+    if (!stop && now.difference(typedAt).inMilliseconds < 2000) return;
+    typedAt = stop ? DateTime(2000) : now;
+    pair.sendBroadcastMessage(event: 'typing', payload: {'from': myId, 'stop': stop});
+  }
+
+  /// يجلب ما فات دون إعادة بناء المحادثة إن لم يتغير شيء
+  Future<void> catchUp() async {
+    if (catching || messages == null) return;
+    catching = true;
+    try {
+      final rows = await between().order('created_at', ascending: false).limit(20);
+      if (!mounted || messages == null) return;
+      final fresh = {for (final m in rows) m['id'] as String: m};
+      DateTime at(Json m) => DateTime.parse(m['created_at'] as String);
+      var changed = false, unread = false;
+      final next = <Json>[];
+      for (final m in messages!) {
+        final now = fresh.remove(m['id']);
+        if (now != null) {
+          if (now['read_at'] != m['read_at'] || now['opened_at'] != m['opened_at']) changed = true;
+          next.add(now);
+        } else if (m['pending'] != true && rows.isNotEmpty && !at(m).isBefore(at(rows.last)) && !at(m).isAfter(at(rows.first))) {
+          changed = true; // حُذفت
+        } else {
+          next.add(m);
+        }
+      }
+      for (final m in fresh.values) {
+        if (!keep(m)) continue;
+        next.add(m);
+        changed = true;
+        if (m['recipient'] == myId && m['read_at'] == null) unread = true;
+      }
+      if (changed) put(next);
+      if (unread) markRead();
+    } catch (_) {
+    } finally {
+      catching = false;
+    }
+  }
+
   @override
   void dispose() {
-    sb.removeChannel(channel);
+    for (final s in feeds) {
+      s.cancel();
+    }
+    poll.cancel();
+    typingEnd?.cancel();
+    typing.dispose();
+    sb.removeChannel(pair);
     if (recording) stopVoice();
     text.dispose();
     scroll.dispose();
@@ -311,7 +380,13 @@ class _ChatScreenState extends State<ChatScreen> {
   void apply(Json m) {
     final other = m['sender'] == myId ? m['recipient'] : m['sender'];
     if (!mounted || other != peerId || messages == null || !keep(m)) return;
-    put([m, ...messages!.where((x) => x['id'] != m['id'])]);
+    // نفس الرسالة تصل من قناتين
+    for (final x in messages!) {
+      if (x['id'] == m['id'] && mapEquals(x, m)) return;
+    }
+    if (m['sender'] == peerId) typing.value = false;
+    bool echo(Json x) => m['sender'] == myId && x['pending'] == true && x['kind'] == m['kind'] && x['body'] == m['body'];
+    put([m, ...messages!.where((x) => x['id'] != m['id'] && !echo(x))]);
     if (m['recipient'] == myId && m['read_at'] == null) markRead();
   }
 
@@ -334,7 +409,7 @@ class _ChatScreenState extends State<ChatScreen> {
           ..addAll([for (final h in hides) h['message_id'] as String]);
         cleared = pref?['cleared_at'] == null ? null : DateTime.parse(pref!['cleared_at'] as String);
         older = rows.length == 40;
-        put([for (final m in rows) if (keep(m)) m]);
+        put([for (final m in messages ?? <Json>[]) if (m['pending'] == true) m, for (final m in rows) if (keep(m)) m]);
         if (rows.any((m) => m['recipient'] == myId && m['read_at'] == null)) markRead();
       });
 
@@ -631,7 +706,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final day = DateTime.parse(m['created_at'] as String).toLocal();
     final previous = i + 1 < messages!.length ? DateTime.parse(messages![i + 1]['created_at'] as String).toLocal() : null;
     final newDay = previous == null || previous.day != day.day || previous.month != day.month || previous.year != day.year;
-    return Column(children: [
+    return Column(key: ValueKey(m['id']), children: [
       if (newDay) Padding(padding: const EdgeInsets.all(12), child: Text('${day.day}/${day.month}/${day.year}', style: const TextStyle(fontSize: 12, color: Colors.grey))),
       bubble(i),
       if (i == 0 && m['sender'] == myId && m['read_at'] != null)
@@ -726,7 +801,15 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: Row(children: [
                     Avatar(widget.peer, size: 34),
                     const SizedBox(width: 10),
-                    Flexible(child: Text(widget.peer['username'] as String, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+                    Flexible(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                        Text(widget.peer['username'] as String, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                        ValueListenableBuilder<bool>(
+                          valueListenable: typing,
+                          builder: (_, on, __) => on ? Text('يكتب…', style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600)) : const SizedBox.shrink(),
+                        ),
+                      ]),
+                    ),
                   ]),
                 ),
                 actions: [
@@ -739,7 +822,29 @@ class _ChatScreenState extends State<ChatScreen> {
             Expanded(
               child: list == null
                   ? const Center(child: CircularProgressIndicator())
-                  : ListView.builder(controller: scroll, reverse: true, itemCount: list.length, itemBuilder: (_, i) => row(i)),
+                  : ListView.builder(
+                      controller: scroll,
+                      reverse: true,
+                      itemCount: list.length,
+                      findChildIndexCallback: (key) {
+                        final i = list.indexWhere((m) => m['id'] == (key as ValueKey).value);
+                        return i < 0 ? null : i;
+                      },
+                      itemBuilder: (_, i) => row(i)),
+            ),
+            ValueListenableBuilder<bool>(
+              valueListenable: typing,
+              builder: (context, on, _) => !on
+                  ? const SizedBox.shrink()
+                  : Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Container(
+                        margin: const EdgeInsets.fromLTRB(42, 2, 42, 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                        decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(18)),
+                        child: const Text('يكتب…'),
+                      ),
+                    ),
             ),
             if (sending) const LinearProgressIndicator(minHeight: 2),
             if (replyTo != null)

@@ -119,6 +119,9 @@ double? frameRatio(Json post) {
   return r is num && r > 0 ? r.toDouble().clamp(.8, 1.91) : null;
 }
 
+/// أبعاد ما عُرض سابقاً حتى لا تقفز الصفحة عند العودة إليه
+final _ratios = <String, double>{};
+
 class PostCard extends StatefulWidget {
   const PostCard(this.post, {super.key, required this.onChanged});
   final Json post;
@@ -131,7 +134,7 @@ class PostCard extends StatefulWidget {
 class _PostCardState extends State<PostCard> with Likes<PostCard> {
   @override
   Json get post => widget.post;
-  late double ratio = frameRatio(widget.post) ?? 4 / 5;
+  late double ratio = frameRatio(widget.post) ?? _ratios[widget.post['media_path']] ?? 4 / 5;
 
   @override
   Widget build(BuildContext context) {
@@ -157,6 +160,7 @@ class _PostCardState extends State<PostCard> with Likes<PostCard> {
           child: Stack(fit: StackFit.expand, children: [
             Media(p, key: ValueKey(p['id']), onRatio: (r) {
               final next = (frameRatio(p) ?? r).clamp(.8, 1.91).toDouble();
+              _ratios[p['media_path'] as String] = next;
               if (mounted && (next - ratio).abs() > .01) setState(() => ratio = next);
             }),
             if (video) const Positioned(left: 8, bottom: 14, child: MuteButton()),

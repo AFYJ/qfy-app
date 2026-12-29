@@ -5,6 +5,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc show navigator;
 import 'package:flutter_webrtc/flutter_webrtc.dart' hide navigator;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data.dart';
+import 'live.dart';
 import 'media.dart';
 import 'widgets.dart';
 
@@ -21,7 +22,11 @@ const _ice = {
 
 /// المكالمات. نفس صيغة الإشارات في نسخة الويب
 class Calls extends ChangeNotifier {
-  RealtimeChannel? _channel;
+  StreamSubscription<Object?>? _feed, _again;
+  String? _me;
+  final _seen = <String>{};
+  List<Map<String, dynamic>> _relays = [];
+  Timer? _link, _poll;
   Future<void> _queue = Future.value();
   final _waiting = <String, List<Json>>{};
 
@@ -41,27 +46,59 @@ class Calls extends ChangeNotifier {
   /// يبدأ الاستماع لإشارات هذا الحساب
   void listen(String? userId) {
     hangUp(tell: false);
-    if (_channel != null) sb.removeChannel(_channel!);
-    _channel = null;
+    _feed?.cancel();
+    _again?.cancel();
+    _me = userId;
     if (userId == null) return;
-    _channel = sb
-        .channel('signals-${newId()}')
-        .onPostgresChanges(
-            event: PostgresChangeEvent.insert,
-            schema: 'public',
-            table: 'signals',
-            filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'recipient', value: userId),
-            callback: (p) => _enqueue(p.newRecord))
-        .subscribe();
+    _feed = live.signals.listen(_enqueue);
+    _again = live.resync.listen((_) => _fetch());
+    _loadRelays();
     // مكالمة بدأت قبل فتح التطبيق بلحظات
-    sb.from('signals').select().eq('recipient', userId).order('created_at', ascending: true).then((rows) {
+    _fetch();
+  }
+
+  Future<void> _fetch() async {
+    final me = _me;
+    if (me == null) return;
+    try {
+      final rows = await sb.from('signals').select().eq('recipient', me).order('created_at', ascending: true);
       for (final r in rows) {
         _enqueue(r);
       }
-    }).catchError((Object _) {});
+    } catch (_) {}
   }
 
-  void _enqueue(Json signal) => _queue = _queue.then((_) => _handle(signal)).catchError((Object e) => debugPrint('$e'));
+  /// خوادم تمرير المكالمة (TURN) لازمة على شبكة الهاتف. تُقرأ من جدول الإعدادات
+  Future<void> _loadRelays() async {
+    try {
+      final row = await sb.from('app_config').select('value').eq('key', 'ice').maybeSingle();
+      final v = row?['value'];
+      if (v is List) _relays = [for (final s in v) if (s is Map) s.cast<String, dynamic>()];
+    } catch (_) {}
+  }
+
+  void _enqueue(Json signal) {
+    final id = signal['id'];
+    if (id is! String || !_seen.add(id)) return;
+    _queue = _queue.then((_) => _handle(signal)).catchError((Object e) => debugPrint('$e'));
+  }
+
+  /// أثناء المكالمة نسأل عن الإشارات إن انقطعت القناة الفورية
+  void _watchSignals() {
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (!live.online) _fetch();
+    });
+  }
+
+  void _expectLink() {
+    _link?.cancel();
+    _link = Timer(const Duration(seconds: 30), () {
+      if (_started != null) return;
+      _say(_relays.isEmpty ? 'تعذر الربط على هذه الشبكة: خادم المكالمات غير مُعدّ بعد' : 'تعذر الربط، حاول مرة أخرى');
+      hangUp();
+    });
+  }
 
   Future<void> _send(String to, String type, [Json data = const {}]) =>
       sb.from('signals').insert({'sender': myId, 'recipient': to, 'type': type, 'data': data});
@@ -85,6 +122,7 @@ class Calls extends ChangeNotifier {
       HapticFeedback.vibrate();
       _buzz = Timer.periodic(const Duration(milliseconds: 1500), (_) => HapticFeedback.vibrate());
       _ring = Timer(const Duration(seconds: 45), () => hangUp(tell: false));
+      _watchSignals();
       _show();
     } else if (type == 'ice') {
       if (mine && described) {
@@ -97,6 +135,10 @@ class Calls extends ChangeNotifier {
     } else if (type == 'answer') {
       await _pc?.setRemoteDescription(RTCSessionDescription(data['sdp'] as String, 'answer'));
       await _flushIce(from);
+      _ring?.cancel();
+      status = 'جارٍ الربط…';
+      notifyListeners();
+      _expectLink();
     } else {
       if (type == 'busy') _say('المستخدم في مكالمة أخرى');
       hangUp(tell: false);
@@ -146,7 +188,8 @@ class Calls extends ChangeNotifier {
     here.srcObject = video ? stream : null;
     local = here;
     remote = there;
-    final pc = await createPeerConnection(_ice);
+    if (_relays.isEmpty) await _loadRelays();
+    final pc = await createPeerConnection({..._ice, 'iceServers': [..._ice['iceServers'] as List, ..._relays]});
     _pc = pc;
     for (final track in stream.getTracks()) {
       await pc.addTrack(track, stream);
@@ -165,6 +208,7 @@ class Calls extends ChangeNotifier {
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected && _started == null) {
         _started = DateTime.now();
         _ring?.cancel();
+        _link?.cancel();
         status = '0:00';
         _clock = Timer.periodic(const Duration(seconds: 1), (_) {
           status = _duration();
@@ -173,7 +217,7 @@ class Calls extends ChangeNotifier {
         Helper.setSpeakerphoneOn(speaker = video);
         notifyListeners();
       } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-        _say('تعذر الاتصال بين الشبكتين');
+        _say(_relays.isEmpty ? 'تعذر الربط على هذه الشبكة: خادم المكالمات غير مُعدّ بعد' : 'انقطع الاتصال بين الشبكتين');
         hangUp();
       }
     };
@@ -193,6 +237,7 @@ class Calls extends ChangeNotifier {
     incoming = false;
     status = 'جارٍ الاتصال…';
     _show();
+    _watchSignals();
     final generation = _generation;
     try {
       await _connect();
@@ -223,6 +268,7 @@ class Calls extends ChangeNotifier {
       await _pc!.setLocalDescription(answer);
       await _send(from, 'answer', {'sdp': answer.sdp});
       await _flushIce(from);
+      _expectLink();
     } catch (e) {
       _say('تعذر الرد. تأكد من إذن المايك والكاميرا');
       hangUp();
@@ -268,6 +314,8 @@ class Calls extends ChangeNotifier {
     _ring?.cancel();
     _clock?.cancel();
     _buzz?.cancel();
+    _link?.cancel();
+    _poll?.cancel();
     for (final t in _stream?.getTracks() ?? <MediaStreamTrack>[]) {
       t.stop();
     }
