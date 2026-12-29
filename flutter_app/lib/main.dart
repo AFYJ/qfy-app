@@ -37,7 +37,7 @@ class QfyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'QFY',
+        title: 'Take time',
         navigatorKey: appNavigator,
         debugShowCheckedModeBanner: false,
         locale: const Locale('ar'),

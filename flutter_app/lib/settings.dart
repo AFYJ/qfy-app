@@ -299,7 +299,7 @@ class _TwoStepState extends State<TwoStep> {
         for (final old in f.all) {
           if (old.status != FactorStatus.verified) await sb.auth.mfa.unenroll(old.id);
         }
-        final r = await sb.auth.mfa.enroll(factorType: FactorType.totp, issuer: 'QFY');
+        final r = await sb.auth.mfa.enroll(factorType: FactorType.totp, issuer: 'Take time');
         if (mounted) {
           setState(() {
             newId_ = r.id;

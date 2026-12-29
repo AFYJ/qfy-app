@@ -3,7 +3,7 @@ import pathlib, re, shutil
 root = pathlib.Path('android/app')
 m = root / 'src/main/AndroidManifest.xml'
 s = m.read_text()
-s = s.replace('android:label="qfy"', 'android:label="QFY"')
+s = s.replace('android:label="qfy"', 'android:label="Take time"')
 s = s.replace('<application', ''.join(f'<uses-permission android:name="android.permission.{p}"/>\n    ' for p in ['INTERNET', 'RECORD_AUDIO', 'CAMERA', 'MODIFY_AUDIO_SETTINGS', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS']) + '<uses-feature android:name="android.hardware.camera" android:required="false"/>\n    <application', 1)
 s = s.replace('</activity>', '''    <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
             <intent-filter>
@@ -23,6 +23,12 @@ firebase = {'google_app_id': '1:568795865649:android:91ed8b9d00c8b6e9b0eb10', 'g
 (root / 'src/main/res/values/firebase.xml').write_text('<resources>\n' + ''.join(f'    <string name="{k}" translatable="false">{v}</string>\n' for k, v in firebase.items()) + '</resources>\n')
 for d in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']:
     shutil.copy(f'icons/{d}.png', root / f'src/main/res/mipmap-{d}/ic_launcher.png')
+# أيقونة متكيفة: يقصها كل هاتف بشكله دون أن يضيع الشعار
+res = root / 'src/main/res'
+shutil.copy('icons/foreground.png', res / 'mipmap-xxxhdpi/ic_launcher_fg.png')
+(res / 'mipmap-anydpi-v26').mkdir(exist_ok=True)
+(res / 'mipmap-anydpi-v26/ic_launcher.xml').write_text('<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_bg"/>\n    <foreground android:drawable="@mipmap/ic_launcher_fg"/>\n</adaptive-icon>\n')
+(res / 'values/ic_bg.xml').write_text('<resources>\n    <color name="ic_bg">' + pathlib.Path('icons/color.txt').read_text().strip() + '</color>\n</resources>\n')
 g = root / 'build.gradle.kts'
 s = g.read_text()
 s = re.sub(r'applicationId = "[^"]+"', 'applicationId = "app.qfy.social"', s)
@@ -102,7 +108,7 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qfy/notify").setMethodCallHandler { call, result ->
             val manager = getSystemService(NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= 26) {
-                manager.createNotificationChannel(NotificationChannel("qfy", "QFY", NotificationManager.IMPORTANCE_HIGH))
+                manager.createNotificationChannel(NotificationChannel("qfy", "Take time", NotificationManager.IMPORTANCE_HIGH))
             }
             if (call.method == "ask") {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {

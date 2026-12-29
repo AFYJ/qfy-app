@@ -54,7 +54,7 @@ create trigger t_call_fcm after insert on public.signals for each row when (new.
 
 create or replace function public.on_activity_push() returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  perform send_push(new.user_id, 'QFY', (select username from profiles where id = new.actor) || ' ' ||
+  perform send_push(new.user_id, 'Take time', (select username from profiles where id = new.actor) || ' ' ||
     case new.type when 'like' then 'أعجبه منشورك' when 'comment' then 'علّق: ' || new.body when 'reply' then 'رد على تعليقك: ' || new.body
       when 'follow' then 'بدأ بمتابعتك' when 'request' then 'يطلب متابعتك' when 'accepted' then 'قبل طلب متابعتك' when 'mention' then 'أشار إليك' else 'تفاعل معك' end,
     'activity');

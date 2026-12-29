@@ -179,7 +179,7 @@ class _FeedState extends State<Feed> {
       final m = [for (final r in rows) if (!quiet.contains(r['sender'])) r];
       final n = await sb.from('notifications').select('id').eq('user_id', myId).eq('read', false);
       if (!mounted) return;
-      if (counted && n.length > unreadNotes && (live.foreground || !pushReady)) notify('activity', 'QFY', 'لديك إشعار جديد');
+      if (counted && n.length > unreadNotes && (live.foreground || !pushReady)) notify('activity', 'Take time', 'لديك إشعار جديد');
       counted = true;
       setState(() {
         unreadMessages = m.length;
@@ -274,7 +274,7 @@ class _FeedState extends State<Feed> {
         );
     return Scaffold(
       appBar: AppBar(
-        title: const Text('QFY', textDirection: TextDirection.ltr, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 26, letterSpacing: 1)),
+        title: const Text('Take time', textDirection: TextDirection.ltr, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 26, letterSpacing: 1)),
         actions: [
           action(Icons.favorite_border, unreadNotes, const Activity()),
           action(Icons.send_outlined, unreadMessages, const Inbox()),
