@@ -8,6 +8,7 @@ import 'data.dart';
 import 'live.dart';
 import 'media.dart';
 import 'notify.dart';
+import 'push.dart';
 import 'widgets.dart';
 
 final appNavigator = GlobalKey<NavigatorState>();
@@ -125,7 +126,7 @@ class Calls extends ChangeNotifier {
       _ring = Timer(const Duration(seconds: 45), () => hangUp(tell: false));
       _watchSignals();
       _show();
-      if (!live.foreground) notify(from, who['username'] as String, status);
+      if (!live.foreground && !pushReady) notify(from, who['username'] as String, status);
     } else if (type == 'ice') {
       if (mine && described) {
         await _addIce(data);

@@ -19,3 +19,8 @@ create function realtime.send(payload jsonb, event text, topic text, private boo
 $$ insert into realtime.messages(topic,event,payload) values (topic,event,payload) $$;
 grant usage on schema realtime to authenticated;
 grant select, insert on realtime.messages to authenticated;
+-- بديل مبسط لإضافة pg_net
+create schema net;
+create table net.requests(body jsonb, headers jsonb);
+create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}', headers jsonb default '{}', timeout_milliseconds int default 1000) returns bigint language sql security definer as
+$$ insert into net.requests values (body, headers); select 1::bigint $$;

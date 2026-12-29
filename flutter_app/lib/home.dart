@@ -10,6 +10,7 @@ import 'data.dart';
 import 'live.dart';
 import 'marks.dart';
 import 'notify.dart';
+import 'push.dart';
 import 'editor.dart';
 import 'media.dart';
 import 'profile.dart';
@@ -34,6 +35,7 @@ class _ShellState extends State<Shell> {
     super.initState();
     askNotifications();
     loadMarks();
+    startPush(signedIn: true);
   }
 
   @override
@@ -177,7 +179,7 @@ class _FeedState extends State<Feed> {
       final m = [for (final r in rows) if (!quiet.contains(r['sender'])) r];
       final n = await sb.from('notifications').select('id').eq('user_id', myId).eq('read', false);
       if (!mounted) return;
-      if (counted && n.length > unreadNotes) notify('activity', 'QFY', 'لديك إشعار جديد');
+      if (counted && n.length > unreadNotes && (live.foreground || !pushReady)) notify('activity', 'QFY', 'لديك إشعار جديد');
       counted = true;
       setState(() {
         unreadMessages = m.length;

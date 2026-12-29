@@ -13,7 +13,14 @@ s = s.replace('</activity>', '''    <meta-data android:name="flutter_deeplinking
                 <data android:scheme="app.qfy.social" android:host="login"/>
             </intent-filter>
         </activity>''', 1)
+s = s.replace('</application>', '    <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="qfy"/>\n    </application>', 1)
 m.write_text(s)
+
+# إعداد Firebase (قيم عامة موجودة داخل أي تطبيق) بدل ملف google-services.json
+firebase = {'google_app_id': '1:568795865649:android:91ed8b9d00c8b6e9b0eb10', 'gcm_defaultSenderId': '568795865649',
+            'google_api_key': 'AIzaSyAhcjyx70F_FuPjI8d5zITBCVYhj4zKHaA', 'project_id': 'qfy-app-6446a',
+            'google_storage_bucket': 'qfy-app-6446a.firebasestorage.app'}
+(root / 'src/main/res/values/firebase.xml').write_text('<resources>\n' + ''.join(f'    <string name="{k}" translatable="false">{v}</string>\n' for k, v in firebase.items()) + '</resources>\n')
 for d in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']:
     shutil.copy(f'icons/{d}.png', root / f'src/main/res/mipmap-{d}/ic_launcher.png')
 g = root / 'build.gradle.kts'
@@ -93,14 +100,16 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qfy/notify").setMethodCallHandler { call, result ->
+            val manager = getSystemService(NotificationManager::class.java)
+            if (Build.VERSION.SDK_INT >= 26) {
+                manager.createNotificationChannel(NotificationChannel("qfy", "QFY", NotificationManager.IMPORTANCE_HIGH))
+            }
             if (call.method == "ask") {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
                     requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 8)
                 }
             } else {
-                val manager = getSystemService(NotificationManager::class.java)
                 val builder = if (Build.VERSION.SDK_INT >= 26) {
-                    manager.createNotificationChannel(NotificationChannel("qfy", "QFY", NotificationManager.IMPORTANCE_HIGH))
                     Notification.Builder(this, "qfy")
                 } else {
                     Notification.Builder(this).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL)
@@ -111,7 +120,7 @@ class MainActivity : FlutterActivity() {
                     .setContentText(call.argument<String>("body"))
                     .setAutoCancel(true)
                     .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
-                manager.notify(call.argument<Int>("id")!!, builder.build())
+                manager.notify(call.argument<String>("tag"), 0, builder.build())
             }
             result.success(null)
         }

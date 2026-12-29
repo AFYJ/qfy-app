@@ -7,6 +7,7 @@ import 'call.dart';
 import 'home.dart';
 import 'live.dart';
 import 'notify.dart';
+import 'push.dart';
 import 'session.dart';
 
 const navy = Color(0xFF050F2E);
@@ -74,6 +75,8 @@ class _GateState extends State<Gate> {
   Future<void> refresh() async {
     final user = sb.auth.currentUser;
     if (shownFor != user?.id) {
+      if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+      if (user == null) startPush(signedIn: false);
       clearCaches();
       live.start(user?.id);
       calls.listen(user?.id);
@@ -108,7 +111,6 @@ class _GateState extends State<Gate> {
       );
     }
     if (!mounted) return;
-    Navigator.of(context).popUntil((r) => r.isFirst);
     setState(() => screen = next);
   }
 
