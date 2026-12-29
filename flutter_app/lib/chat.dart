@@ -223,7 +223,7 @@ class _InboxState extends State<Inbox> {
                     subtitle: Text('${c.last['sender'] == myId ? 'أنت: ' : ''}${messagePreview(c.last)} · ${when(c.last['created_at'] as String)}',
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: c.unread > 0 ? FontWeight.w800 : null)),
                     trailing: c.unread > 0
-                        ? const CircleAvatar(radius: 5, backgroundColor: Color(0xFF0A5BFF))
+                        ? const CircleAvatar(radius: 5, backgroundColor: Color(0xFFF50263))
                         : IconButton(
                             onPressed: () async {
                               final file = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 1440, maxHeight: 1920, imageQuality: 85);
@@ -241,7 +241,7 @@ class _InboxState extends State<Inbox> {
   }
 }
 
-const chatColors = [Color(0xFF0A5BFF), Color(0xFF7B2FF7), Color(0xFFE1306C), Color(0xFF00A884), Color(0xFFF77737), Color(0xFF37404F)];
+const chatColors = [Color(0xFFF50263), Color(0xFF7B2FF7), Color(0xFF0A5BFF), Color(0xFF00A884), Color(0xFFF77737), Color(0xFF37404F)];
 
 const reactionChoices = ['❤️', '😂', '😮', '😢', '😡', '👍'];
 

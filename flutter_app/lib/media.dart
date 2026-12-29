@@ -231,7 +231,7 @@ class PostThumb extends StatelessWidget {
       FutureBuilder<Uint8List?>(
         future: videoThumb(post['media_path'] as String),
         builder: (_, s) => s.data == null
-            ? const ColoredBox(color: Color(0xFF1B2440))
+            ? const ColoredBox(color: Color(0xFF3A1426))
             : Image.memory(s.data!, fit: BoxFit.cover, gaplessPlayback: true),
       ),
       const Positioned(top: 6, left: 6, child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 22, shadows: [Shadow(blurRadius: 6)])),
@@ -293,7 +293,7 @@ class Overlays extends StatelessWidget {
                   onTap: onSelect == null ? null : () => onSelect!(i),
                   onPanUpdate: onMove == null ? null : (d) => onMove!(i, d.delta.dx / box.maxWidth, d.delta.dy / box.maxHeight),
                   child: DecoratedBox(
-                    decoration: BoxDecoration(border: selected == i ? Border.all(color: const Color(0xFF35C8FF), width: 1.5) : null),
+                    decoration: BoxDecoration(border: selected == i ? Border.all(color: const Color(0xFFFF8AB8), width: 1.5) : null),
                     child: Text('${list[i]['v']}',
                         softWrap: false,
                         style: TextStyle(

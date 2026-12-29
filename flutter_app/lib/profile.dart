@@ -209,7 +209,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       Clipboard.setData(ClipboardData(text: p['link'] as String));
                       toast(context, 'نُسخ الرابط');
                     },
-                    child: Text(p['link'] as String, textDirection: TextDirection.ltr, textAlign: TextAlign.right, style: const TextStyle(color: Color(0xFF0A5BFF))),
+                    child: Text(p['link'] as String, textDirection: TextDirection.ltr, textAlign: TextAlign.right, style: const TextStyle(color: Color(0xFFF50263))),
                   ),
                 const SizedBox(height: 10),
                 if (mine)

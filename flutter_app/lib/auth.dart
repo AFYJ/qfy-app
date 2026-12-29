@@ -11,7 +11,7 @@ class AuthFrame extends StatelessWidget {
   Widget build(BuildContext context) => Theme(
         data: theme(Brightness.dark),
         child: Scaffold(
-          backgroundColor: navy,
+          backgroundColor: ink,
           body: SafeArea(
             child: Center(
               child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(28), children: [

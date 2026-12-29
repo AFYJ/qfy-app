@@ -388,12 +388,12 @@ class _CallScreenState extends State<CallScreen> {
   @override
   Widget build(BuildContext context) {
     final who = calls.peer;
-    if (who == null) return const Scaffold(backgroundColor: Color(0xFF050F2E));
+    if (who == null) return const Scaffold(backgroundColor: Color(0xFF1A0610));
     final remote = calls.remote, local = calls.local;
     return PopScope(
       canPop: false,
       child: Scaffold(
-        backgroundColor: const Color(0xFF050F2E),
+        backgroundColor: const Color(0xFF1A0610),
         body: SafeArea(
           child: Stack(children: [
             if (calls.video && remote != null && remote.srcObject != null)

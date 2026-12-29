@@ -10,9 +10,8 @@ import 'notify.dart';
 import 'push.dart';
 import 'session.dart';
 
-const navy = Color(0xFF050F2E);
-const blue = Color(0xFF0A5BFF);
-const cyan = Color(0xFF35C8FF);
+const ink = Color(0xFF1A0610);
+const pink = Color(0xFFF50263);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,11 +24,11 @@ Future<void> main() async {
 
 ThemeData theme(Brightness b) => ThemeData(
       useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: blue, brightness: b),
-      scaffoldBackgroundColor: b == Brightness.light ? Colors.white : navy,
-      appBarTheme: AppBarTheme(backgroundColor: b == Brightness.light ? Colors.white : navy, surfaceTintColor: Colors.transparent, scrolledUnderElevation: 0),
-      navigationBarTheme: NavigationBarThemeData(height: 58, backgroundColor: b == Brightness.light ? Colors.white : navy, indicatorColor: Colors.transparent),
-      bottomSheetTheme: BottomSheetThemeData(backgroundColor: b == Brightness.light ? Colors.white : const Color(0xFF0D1838)),
+      colorScheme: ColorScheme.fromSeed(seedColor: pink, brightness: b).copyWith(primary: pink, onPrimary: Colors.white),
+      scaffoldBackgroundColor: b == Brightness.light ? Colors.white : ink,
+      appBarTheme: AppBarTheme(backgroundColor: b == Brightness.light ? Colors.white : ink, surfaceTintColor: Colors.transparent, scrolledUnderElevation: 0),
+      navigationBarTheme: NavigationBarThemeData(height: 58, backgroundColor: b == Brightness.light ? Colors.white : ink, indicatorColor: Colors.transparent),
+      bottomSheetTheme: BottomSheetThemeData(backgroundColor: b == Brightness.light ? Colors.white : const Color(0xFF2A0C1B)),
     );
 
 class QfyApp extends StatelessWidget {
@@ -123,7 +122,7 @@ class Splash extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: navy,
+        backgroundColor: ink,
         body: const Center(child: Text('Take time', textDirection: TextDirection.ltr, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 36, letterSpacing: 1))),
       );
 }

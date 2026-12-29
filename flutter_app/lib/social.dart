@@ -226,7 +226,7 @@ Future<void> showAccounts(BuildContext context) async {
           ListTile(
             leading: Avatar(a, story: false),
             title: Text(a['username'] as String),
-            trailing: a['id'] == myId ? const Icon(Icons.check_circle, color: Color(0xFF0A5BFF)) : null,
+            trailing: a['id'] == myId ? const Icon(Icons.check_circle, color: Color(0xFFF50263)) : null,
             onTap: () async {
               Navigator.pop(sheet);
               if (a['id'] == myId) return;

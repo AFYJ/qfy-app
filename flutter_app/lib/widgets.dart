@@ -24,7 +24,7 @@ class Avatar extends StatelessWidget {
         width: size,
         height: size,
         alignment: Alignment.center,
-        color: const Color(0xFF0A5BFF),
+        color: const Color(0xFFF50263),
         child: path.isEmpty
             ? Text(letter, style: TextStyle(color: Colors.white, fontSize: size * .4, fontWeight: FontWeight.w600))
             : CachedNetworkImage(imageUrl: avatarUrl(path), width: size, height: size, fit: BoxFit.cover),
