@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'data.dart';
+import 'ui.dart';
 import 'media.dart';
 import 'widgets.dart';
 
@@ -67,7 +68,7 @@ class _ActivityState extends State<Activity> {
             : RefreshIndicator(
                 onRefresh: load,
                 child: ListView(physics: const AlwaysScrollableScrollPhysics(), children: [
-                  if (items!.isEmpty) const Padding(padding: EdgeInsets.all(48), child: Text('لا توجد إشعارات بعد', textAlign: TextAlign.center)),
+                  if (items!.isEmpty) const Empty(Icons.favorite_border, 'لا توجد إشعارات بعد', hint: 'الإعجابات والتعليقات والمتابعات تظهر هنا'),
                   for (final n in items!)
                     ListTile(
                       leading: Avatar(n['who'] as Json),

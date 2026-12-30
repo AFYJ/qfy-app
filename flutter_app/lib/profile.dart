@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'chat.dart';
 import 'data.dart';
+import 'ui.dart';
 import 'media.dart';
 import 'settings.dart';
 import 'social.dart';
@@ -170,7 +171,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (p == null) {
       return Scaffold(
         appBar: AppBar(),
-        body: Center(child: failed ? FilledButton(onPressed: load, child: const Text('إعادة المحاولة')) : const CircularProgressIndicator()),
+        body: failed ? Waiting(failed: true, retry: load) : const Skeleton.profile(),
       );
     }
     final locked = !mine && p['is_private'] == true && state != 'active';
@@ -253,12 +254,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     if (section >= 2) loadMarked();
                   },
                 ),
-                if (locked) const Padding(padding: EdgeInsets.all(30), child: Text('هذا الحساب خاص. تابعه لترى منشوراته', textAlign: TextAlign.center)),
+                if (locked) const Empty(Icons.lock_outline, 'هذا الحساب خاص', hint: 'تابعه لترى منشوراته'),
               ]),
             ),
           ),
           if (!locked && shown.isEmpty)
-            SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(48), child: Text(nothing[section], textAlign: TextAlign.center))),
+            SliverToBoxAdapter(child: Empty(const [Icons.grid_on, Icons.smart_display_outlined, Icons.repeat, Icons.bookmark_border, Icons.alternate_email][section], nothing[section])),
           PostGrid(shown),
         ]),
       ),

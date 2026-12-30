@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'data.dart';
+import 'ui.dart';
 import 'profile.dart';
 import 'social.dart';
 import 'widgets.dart';
@@ -15,6 +16,7 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   Timer? wait;
   String query = '';
+  bool done = false;
   List<Json> people = [], posts = [];
 
   @override
@@ -31,6 +33,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Future<void> search(String text) async {
     query = text;
+    done = false;
     final q = text.replaceAll(RegExp(r'[,()%*\\#@"]'), '').trim().toLowerCase();
     final hashtag = text.trim().startsWith('#');
     await attempt(context, () async {
@@ -46,6 +49,7 @@ class _SearchScreenState extends State<SearchScreen> {
       setState(() {
         posts = [for (final x in p) if (!scheduled(x)) x];
         people = u;
+        done = true;
       });
     });
   }
@@ -54,7 +58,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           title: TextField(
-            decoration: const InputDecoration(hintText: 'ابحث عن حساب أو #هاشتاك أو منشور', border: InputBorder.none),
+            decoration: const InputDecoration(hintText: 'ابحث عن حساب أو #هاشتاك', prefixIcon: Icon(Icons.search)),
             onChanged: (v) {
               wait?.cancel();
               wait = Timer(const Duration(milliseconds: 350), () => search(v));
@@ -69,6 +73,8 @@ class _SearchScreenState extends State<SearchScreen> {
               for (final u in people)
                 ListTile(leading: Avatar(u), title: Text(u['username'] as String), subtitle: Text(u['name'] as String), trailing: FollowButton(u, key: ValueKey(u['id'])), onTap: () => openProfile(context, u['id'] as String)),
             ]),
+            if (query.trim().isNotEmpty && people.isEmpty && posts.isEmpty && done)
+              const SliverToBoxAdapter(child: Empty(Icons.search_off, 'لا توجد نتائج', hint: 'جرّب كلمة أخرى أو اسم المستخدم')),
             PostGrid(posts),
           ]),
         ),

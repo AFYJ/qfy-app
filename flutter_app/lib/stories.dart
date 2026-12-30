@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'data.dart';
+import 'ui.dart';
 import 'media.dart';
 import 'settings.dart';
 import 'social.dart';
@@ -239,6 +240,7 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
                     textInputAction: TextInputAction.send,
                     onSubmitted: answer,
                     decoration: InputDecoration(
+                      filled: false,
                       hintText: 'رد على القصة…',
                       hintStyle: const TextStyle(color: Colors.white70),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
@@ -428,7 +430,7 @@ class _StoryArchiveState extends State<StoryArchive> {
           builder: (context, s) {
             if (s.hasError) return Center(child: Text(errorText(s.error!)));
             if (!s.hasData) return const Center(child: CircularProgressIndicator());
-            if (s.data!.isEmpty) return const Center(child: Text('لم تنشر قصصاً بعد'));
+            if (s.data!.isEmpty) return const Empty(Icons.history, 'لم تنشر قصصاً بعد');
             return GridView.count(crossAxisCount: 3, mainAxisSpacing: 2, crossAxisSpacing: 2, childAspectRatio: 9 / 16, children: [
               for (final p in s.data!)
                 GestureDetector(
@@ -568,7 +570,7 @@ class _PickPeopleState extends State<PickPeople> {
         body: people == null
             ? Waiting(failed: failed, retry: load)
             : people!.isEmpty
-                ? const Center(child: Text('لا متابعين بعد'))
+                ? const Empty(Icons.people_outline, 'لا متابعين بعد')
                 : ListView(children: [
                     for (final u in people!)
                       CheckboxListTile(

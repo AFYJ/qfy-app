@@ -6,6 +6,7 @@ import 'settings.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'comments.dart';
 import 'data.dart';
+import 'ui.dart';
 import 'publishing.dart';
 import 'marks.dart';
 import 'media.dart';
@@ -74,7 +75,7 @@ class Waiting extends StatelessWidget {
                 const SizedBox(height: 12),
                 FilledButton(onPressed: retry, child: const Text('إعادة المحاولة')),
               ])
-            : const CircularProgressIndicator(),
+            : const Skeleton.list(),
       );
 }
 

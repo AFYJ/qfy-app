@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'data.dart';
+import 'ui.dart';
 import 'widgets.dart';
 
 /// التعليقات والردود، مع إدارتها لصاحب المنشور
@@ -162,7 +163,7 @@ class _CommentsState extends State<Comments> {
               child: list == null
                   ? const Center(child: CircularProgressIndicator())
                   : list!.isEmpty
-                      ? const Center(child: Text('كن أول من يعلّق'))
+                      ? const Empty(Icons.mode_comment_outlined, 'لا توجد تعليقات', hint: 'كن أول من يعلّق')
                       : ListView(children: rows()),
             ),
             if (replyTo != null)

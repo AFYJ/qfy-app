@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'activity.dart';
 import 'chat.dart';
 import 'data.dart';
+import 'ui.dart';
 import 'live.dart';
 import 'marks.dart';
 import 'notify.dart';
@@ -280,7 +281,7 @@ class _FeedState extends State<Feed> {
         ],
       ),
       body: posts == null
-          ? Center(child: failed ? FilledButton(onPressed: load, child: const Text('إعادة المحاولة')) : const CircularProgressIndicator())
+          ? (failed ? Waiting(failed: true, retry: load) : const Skeleton.feed())
           : RefreshIndicator(
               onRefresh: load,
               child: ListView.builder(
@@ -310,7 +311,7 @@ class _FeedState extends State<Feed> {
                       ),
                     ),
                     const Divider(height: 1),
-                    if (posts!.isEmpty) const Padding(padding: EdgeInsets.all(40), child: Text('تابع أشخاصاً من البحث لتظهر منشوراتهم هنا', textAlign: TextAlign.center)),
+                    if (posts!.isEmpty) const Empty(Icons.photo_library_outlined, 'لا توجد منشورات بعد', hint: 'تابع أشخاصاً من البحث، أو انشر أول صورة لك بزر + في الأسفل'),
                   ]);
                 },
               ),
@@ -346,7 +347,7 @@ class _ReelsState extends State<Reels> {
               builder: (context, s) {
                 if (s.hasError) return Center(child: Text(errorText(s.error!), style: const TextStyle(color: Colors.white)));
                 if (!s.hasData) return const Center(child: CircularProgressIndicator());
-                if (s.data!.isEmpty) return const Center(child: Text('لا توجد مقاطع بعد', style: TextStyle(color: Colors.white)));
+                if (s.data!.isEmpty) return const Empty(Icons.smart_display_outlined, 'لا توجد مقاطع بعد', hint: 'أول فيديو تنشره يظهر هنا', color: Colors.white);
                 return PageView(scrollDirection: Axis.vertical, children: [
                   for (final p in s.data!) ReelPage(p, key: ValueKey(p['id']), onChanged: () => setState(() => list = load())),
                 ]);

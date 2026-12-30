@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data.dart';
-import 'main.dart';
+import 'theme.dart';
 
 class AuthFrame extends StatelessWidget {
   const AuthFrame({super.key, required this.children});
@@ -25,7 +25,7 @@ class AuthFrame extends StatelessWidget {
       );
 }
 
-InputDecoration box(String label) => InputDecoration(labelText: label, border: const OutlineInputBorder());
+InputDecoration box(String label) => InputDecoration(labelText: label);
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});

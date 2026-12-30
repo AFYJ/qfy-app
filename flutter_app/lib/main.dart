@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data.dart';
+import 'theme.dart';
 import 'auth.dart';
 import 'call.dart';
 import 'home.dart';
@@ -10,41 +11,34 @@ import 'notify.dart';
 import 'push.dart';
 import 'session.dart';
 
-const ink = Color(0xFF1A0610);
-const pink = Color(0xFFF50263);
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(
     url: 'https://dlmvzwiovbuiirhbhalo.supabase.co',
     publishableKey: 'sb_publishable_A_pDOPhVmfvNl5oPijasPw_lfE0LG2v',
   );
+  await loadTheme();
   runApp(const QfyApp());
 }
-
-ThemeData theme(Brightness b) => ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: pink, brightness: b).copyWith(primary: pink, onPrimary: Colors.white),
-      scaffoldBackgroundColor: b == Brightness.light ? Colors.white : ink,
-      appBarTheme: AppBarTheme(backgroundColor: b == Brightness.light ? Colors.white : ink, surfaceTintColor: Colors.transparent, scrolledUnderElevation: 0),
-      navigationBarTheme: NavigationBarThemeData(height: 58, backgroundColor: b == Brightness.light ? Colors.white : ink, indicatorColor: Colors.transparent),
-      bottomSheetTheme: BottomSheetThemeData(backgroundColor: b == Brightness.light ? Colors.white : const Color(0xFF2A0C1B)),
-    );
 
 class QfyApp extends StatelessWidget {
   const QfyApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'Take time',
-        navigatorKey: appNavigator,
-        debugShowCheckedModeBanner: false,
-        locale: const Locale('ar'),
-        supportedLocales: const [Locale('ar')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        theme: theme(Brightness.light),
-        darkTheme: theme(Brightness.dark),
-        home: const Gate(),
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+        valueListenable: themeMode,
+        builder: (context, mode, _) => MaterialApp(
+          title: 'Take time',
+          navigatorKey: appNavigator,
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('ar'),
+          supportedLocales: const [Locale('ar')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          theme: theme(Brightness.light),
+          darkTheme: theme(Brightness.dark),
+          themeMode: mode,
+          home: const Gate(),
+        ),
       );
 }
 

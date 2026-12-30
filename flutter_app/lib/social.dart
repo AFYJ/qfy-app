@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'auth.dart';
 import 'data.dart';
+import 'ui.dart';
 import 'media.dart';
 import 'session.dart';
 import 'settings.dart';
@@ -112,7 +113,7 @@ Future<void> showViewers(BuildContext context, String postId) => showModalBottom
         builder: (context, s) {
           if (s.hasError) return Center(child: Text(errorText(s.error!)));
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
-          if (s.data!.isEmpty) return const Center(child: Text('لا مشاهدات بعد'));
+          if (s.data!.isEmpty) return const Empty(Icons.visibility_outlined, 'لا مشاهدات بعد');
           return ListView(children: [
             Padding(padding: const EdgeInsets.all(12), child: Text('${s.data!.length} مشاهدة', textAlign: TextAlign.center)),
             for (final u in s.data!) ListTile(leading: Avatar(u, story: false), title: Text(u['username'] as String), trailing: u['liked'] == true ? const Icon(Icons.favorite, color: Color(0xFFFF2D55)) : null, onTap: () => openProfile(context, u['id'] as String)),
@@ -311,7 +312,7 @@ class _ModerationState extends State<Moderation> {
         body: reports == null
             ? Waiting(failed: failed, retry: load)
             : reports!.isEmpty
-                ? const Center(child: Text('لا توجد بلاغات'))
+                ? const Empty(Icons.verified_user_outlined, 'لا توجد بلاغات')
                 : ListView(children: [
                     for (final r in reports!)
                       Card(

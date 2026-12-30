@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'data.dart';
+import 'ui.dart';
 import 'editor.dart';
 import 'studio.dart';
 
@@ -72,9 +73,9 @@ class _DraftsState extends State<Drafts> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('المسودات')),
         body: drafts == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const Skeleton.list()
             : drafts!.isEmpty
-                ? const Center(child: Text('لا مسودات'))
+                ? const Empty(Icons.drafts_outlined, 'لا توجد مسودات', hint: 'احفظ منشوراً قبل نشره فيظهر هنا')
                 : ListView(children: [
                     const Padding(padding: EdgeInsets.all(16), child: Text('المسودات محفوظة على هذا الهاتف فقط.')),
                     for (final d in drafts!)

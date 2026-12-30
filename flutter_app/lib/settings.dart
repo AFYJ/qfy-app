@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data.dart';
+import 'ui.dart';
+import 'theme.dart';
 import 'publishing.dart';
 import 'session.dart';
 import 'social.dart';
@@ -153,6 +155,23 @@ class _SettingsState extends State<Settings> {
               subtitle: const Text('الجمهور والتعليقات والمشاركة والأرشيف'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PublishSettings()))),
+          header('المظهر'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: ValueListenableBuilder<ThemeMode>(
+              valueListenable: themeMode,
+              builder: (context, mode, _) => SegmentedButton<ThemeMode>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined), label: Text('فاتح')),
+                  ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_outlined), label: Text('داكن')),
+                  ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.phone_android), label: Text('الهاتف')),
+                ],
+                selected: {mode},
+                onSelectionChanged: (v) => setTheme(v.first),
+              ),
+            ),
+          ),
           header('الخصوصية'),
           SwitchListTile(
               secondary: const Icon(Icons.lock_outline),
@@ -232,7 +251,7 @@ class _BlockedState extends State<Blocked> {
         body: people == null
             ? Waiting(failed: failed, retry: load)
             : people!.isEmpty
-                ? const Center(child: Text('لم تحظر أحداً'))
+                ? const Empty(Icons.block, 'لم تحظر أحداً')
                 : ListView(children: [
                     for (final u in people!)
                       ListTile(
@@ -394,8 +413,8 @@ class People extends StatelessWidget {
           future: load(),
           builder: (context, s) {
             if (s.hasError) return Center(child: Text(errorText(s.error!)));
-            if (!s.hasData) return const Center(child: CircularProgressIndicator());
-            if (s.data!.isEmpty) return const Center(child: Text('لا أحد بعد'));
+            if (!s.hasData) return const Skeleton.list();
+            if (s.data!.isEmpty) return const Empty(Icons.people_outline, 'لا أحد بعد');
             return ListView(children: [
               for (final u in s.data!)
                 ListTile(leading: Avatar(u), title: Text(u['username'] as String), subtitle: Text(u['name'] as String), onTap: () => openProfile(context, u['id'] as String)),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'data.dart';
+import 'ui.dart';
 import 'media.dart';
 import 'widgets.dart';
 
@@ -87,7 +88,7 @@ class _AudienceListsState extends State<AudienceLists> {
         body: lists == null
             ? const Center(child: CircularProgressIndicator())
             : lists!.isEmpty
-                ? const Center(child: Text('أنشئ قائمة لتنشر لأشخاص تختارهم'))
+                ? const Empty(Icons.group_outlined, 'لا توجد قوائم', hint: 'أنشئ قائمة لتنشر لأشخاص تختارهم')
                 : ListView(children: [
                     for (final l in lists!)
                       ListTile(
@@ -322,7 +323,7 @@ class _ScheduledPostsState extends State<ScheduledPosts> {
         body: posts == null
             ? const Center(child: CircularProgressIndicator())
             : posts!.isEmpty
-                ? const Center(child: Text('لا شيء مجدول'))
+                ? const Empty(Icons.schedule, 'لا شيء مجدول')
                 : ListView(children: [
                     for (final p in posts!)
                       ListTile(

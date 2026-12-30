@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'call.dart';
 import 'camera.dart';
 import 'data.dart';
+import 'ui.dart';
 import 'live.dart';
 import 'media.dart';
 import 'notify.dart';
@@ -131,7 +132,7 @@ class _InboxState extends State<Inbox> {
         future: followedProfiles(),
         builder: (context, s) {
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
-          if (s.data!.isEmpty) return const Center(child: Text('تابع أشخاصاً لتراسلهم'));
+          if (s.data!.isEmpty) return const Empty(Icons.person_add_alt, 'تابع أشخاصاً لتراسلهم');
           return ListView(children: [
             for (final p in s.data!) ListTile(leading: Avatar(p, story: false), title: Text(p['username'] as String), onTap: () => Navigator.pop(context, p)),
           ]);
@@ -197,7 +198,7 @@ class _InboxState extends State<Inbox> {
                   ),
                 ),
                 if (!archived && filter.isEmpty) const Notes(),
-                if (list.isEmpty) const Padding(padding: EdgeInsets.all(48), child: Text('لا توجد رسائل', textAlign: TextAlign.center)),
+                if (list.isEmpty) Empty(Icons.send_outlined, filter.isNotEmpty ? 'لا توجد نتائج' : (archived ? 'لا توجد محادثات مؤرشفة' : 'لا توجد رسائل'), action: filter.isEmpty && !archived ? 'ابدأ محادثة' : null, onAction: start),
                 for (final c in list)
                   ListTile(
                     key: ValueKey(c.peer['id']),
@@ -763,7 +764,7 @@ class _ChatScreenState extends State<ChatScreen> {
             maxLines: 5,
             maxLength: 1000,
             textInputAction: TextInputAction.newline,
-            decoration: const InputDecoration(hintText: 'مراسلة…', counterText: '', border: InputBorder.none, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 12)),
+            decoration: const InputDecoration(hintText: 'مراسلة…', counterText: '', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 12)),
           ),
         ),
         ValueListenableBuilder<TextEditingValue>(
@@ -845,7 +846,7 @@ class _ChatScreenState extends State<ChatScreen> {
           child: Column(children: [
             Expanded(
               child: list == null
-                  ? Waiting(failed: loadFailed, retry: load)
+                  ? (loadFailed ? Waiting(failed: true, retry: load) : const Center(child: CircularProgressIndicator()))
                   : ListView.builder(
                       controller: scroll,
                       reverse: true,
