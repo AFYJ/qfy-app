@@ -12,6 +12,7 @@ class Activity extends StatefulWidget {
 
 class _ActivityState extends State<Activity> {
   List<Json>? items;
+  bool failed = false;
 
   @override
   void initState() {
@@ -19,7 +20,9 @@ class _ActivityState extends State<Activity> {
     load();
   }
 
-  Future<void> load() => attempt(context, () async {
+  Future<void> load() async {
+    if (failed) setState(() => failed = false);
+    final ok = await attempt(context, () async {
         final rows = await sb
             .from('notifications')
             .select('*, who:profiles!notifications_actor_fkey(*), post:posts(*, profile:profiles!posts_author_fkey(*))')
@@ -30,6 +33,8 @@ class _ActivityState extends State<Activity> {
         setState(() => items = rows);
         await sb.from('notifications').update({'read': true}).eq('user_id', myId).eq('read', false);
       });
+    if (!ok && mounted) setState(() => failed = true);
+  }
 
   Future<void> answer(Json n, bool accept) async {
     final row = <String, Object>{'follower': n['actor'] as String, 'following': myId};
@@ -58,7 +63,7 @@ class _ActivityState extends State<Activity> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('الإشعارات')),
         body: items == null
-            ? const Center(child: CircularProgressIndicator())
+            ? Waiting(failed: failed, retry: load)
             : RefreshIndicator(
                 onRefresh: load,
                 child: ListView(physics: const AlwaysScrollableScrollPhysics(), children: [

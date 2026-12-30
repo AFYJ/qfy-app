@@ -69,7 +69,8 @@ void dropVideos() {
 
 /// صورة أو فيديو. يعمل الفيديو وهو ظاهر فقط ويتوقف عند مغادرته
 class Media extends StatefulWidget {
-  const Media(this.post, {super.key, this.fit = BoxFit.cover, this.bucket = 'media', this.onRatio, this.onDuration, this.hold = false});
+  const Media(this.post, {super.key, this.fit = BoxFit.cover, this.bucket = 'media', this.onRatio, this.onDuration, this.onReady, this.hold = false});
+  final VoidCallback? onReady;
   final bool hold;
   final Json post;
   final BoxFit fit;
@@ -167,7 +168,7 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
       final u = await mediaUrl(widget.post['media_path'] as String, widget.bucket);
       if (!mounted) return;
       setState(() => url = u);
-      if (!isVideo && widget.onRatio != null) measure(u);
+      if (!isVideo && (widget.onRatio != null || widget.onReady != null)) measure(u);
       sync();
     } catch (_) {
       if (mounted) setState(() => failed = true);
@@ -177,8 +178,12 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
   void measure(String u) {
     final s = CachedNetworkImageProvider(u, cacheKey: widget.post['media_path'] as String).resolve(ImageConfiguration.empty);
     final l = ImageStreamListener((info, _) {
-      if (mounted) widget.onRatio?.call(info.image.width / info.image.height);
-    }, onError: (_, __) {});
+      if (!mounted) return;
+      widget.onRatio?.call(info.image.width / info.image.height);
+      widget.onReady?.call();
+    }, onError: (_, __) {
+      if (mounted) widget.onReady?.call();
+    });
     s.addListener(l);
     stream = s;
     listener = l;
@@ -236,7 +241,8 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
     const wait = ColoredBox(color: Color(0x14000000), child: Center(child: CircularProgressIndicator(strokeWidth: 2)));
     if (url == null) return wait;
     if (!isVideo) {
-      return CachedNetworkImage(
+      final alt = (widget.post['alt'] as String?) ?? '';
+      final image = CachedNetworkImage(
         imageUrl: url!,
         cacheKey: widget.post['media_path'] as String,
         fit: widget.fit,
@@ -245,6 +251,7 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
         placeholder: (_, __) => wait,
         errorWidget: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined)),
       );
+      return alt.isEmpty ? image : Semantics(image: true, label: alt, child: image);
     }
     final c = video;
     final ready = c != null && c.value.isInitialized;

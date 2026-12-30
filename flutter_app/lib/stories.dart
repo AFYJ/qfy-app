@@ -6,9 +6,12 @@ import 'settings.dart';
 import 'social.dart';
 import 'widgets.dart';
 
+/// ترتيب دوائر الرئيسية، لينتقل العارض من شخص إلى التالي
+List<String> homeStories = [];
+
 /// يفتح قصص شخص، وينتقل بعدها إلى التالي من الدائرة العلوية
 void openStory(BuildContext context, List<Json> stories) {
-  final groups = activeStories.value.values.toList();
+  final groups = [for (final id in homeStories) if (activeStories.value[id] != null) activeStories.value[id]!];
   final i = groups.indexWhere((g) => g.first['id'] == stories.first['id']);
   push(context, StoryViewer(i < 0 ? [stories] : groups.sublist(i)));
 }
@@ -24,6 +27,7 @@ class StoryViewer extends StatefulWidget {
 class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStateMixin {
   int group = 0, index = 0;
   bool hold = false, liked = false;
+  String? readyId;
   final reply = TextEditingController();
   final focus = FocusNode();
   late final AnimationController timer = AnimationController(vsync: this, duration: const Duration(seconds: 7));
@@ -47,13 +51,19 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
   void pause(bool on) {
     if (!mounted) return;
     setState(() => hold = on);
-    on ? timer.stop() : timer.forward();
+    if (on) {
+      timer.stop();
+    } else if (readyId == story['id']) {
+      timer.forward();
+    }
   }
 
   void show() {
     final s = story;
     timer.duration = const Duration(seconds: 7);
-    timer.forward(from: 0);
+    timer.stop();
+    timer.value = 0;
+    if (readyId == s['id']) timer.forward();
     liked = false;
     reply.clear();
     if (s['author'] != myId) {
@@ -167,8 +177,13 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
                 Positioned.fill(
                   child: IgnorePointer(
                     child: Media(s, key: ValueKey(s['id']), fit: BoxFit.contain, hold: hold, onDuration: (d) {
+                      readyId = s['id'] as String;
                       timer.duration = d;
                       hold ? timer.value = 0 : timer.forward(from: 0);
+                    }, onReady: () {
+                      if (s['media_type'] == 'video' || readyId == s['id']) return;
+                      readyId = s['id'] as String;
+                      if (!hold) timer.forward(from: 0);
                     }),
                   ),
                 ),
@@ -447,13 +462,21 @@ class StorySettings extends StatefulWidget {
 class _StorySettingsState extends State<StorySettings> {
   Json? me;
 
+  bool failed = false;
+
   @override
   void initState() {
     super.initState();
-    attempt(context, () async {
+    load();
+  }
+
+  Future<void> load() async {
+    if (failed) setState(() => failed = false);
+    final ok = await attempt(context, () async {
       final r = await sb.from('profiles').select().eq('id', myId).single();
       if (mounted) setState(() => me = r);
     });
+    if (!ok && mounted) setState(() => failed = true);
   }
 
   Future<void> update(String column, String value) async {
@@ -476,7 +499,7 @@ class _StorySettingsState extends State<StorySettings> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('خصوصية القصص')),
         body: me == null
-            ? const Center(child: CircularProgressIndicator())
+            ? Waiting(failed: failed, retry: load)
             : ListView(children: [
                 title('من يرى قصصي'),
                 choices('story_audience', const [('everyone', 'الجميع (حسب خصوصية الحساب)'), ('followers', 'متابعوني فقط'), ('close', 'الأصدقاء المقرّبون فقط')]),
@@ -508,10 +531,17 @@ class _PickPeopleState extends State<PickPeople> {
   List<Json>? people;
   final chosen = <String>{};
 
+  bool failed = false;
+
   @override
   void initState() {
     super.initState();
-    attempt(context, () async {
+    load();
+  }
+
+  Future<void> load() async {
+    if (failed) setState(() => failed = false);
+    final ok = await attempt(context, () async {
       final rows = await sb.from('follows').select('follower').eq('following', myId).eq('status', 'active');
       final picked = await sb.from(widget.table).select().eq('user_id', myId);
       final ids = <String>{for (final r in rows) r['follower'] as String, for (final r in picked) r[widget.column] as String}.toList();
@@ -523,6 +553,7 @@ class _PickPeopleState extends State<PickPeople> {
         });
       }
     });
+    if (!ok && mounted) setState(() => failed = true);
   }
 
   Future<void> toggle(String id, bool on) async {
@@ -535,7 +566,7 @@ class _PickPeopleState extends State<PickPeople> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(widget.title)),
         body: people == null
-            ? const Center(child: CircularProgressIndicator())
+            ? Waiting(failed: failed, retry: load)
             : people!.isEmpty
                 ? const Center(child: Text('لا متابعين بعد'))
                 : ListView(children: [

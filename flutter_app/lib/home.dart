@@ -18,6 +18,9 @@ import 'social.dart';
 import 'stories.dart';
 import 'widgets.dart';
 
+/// الضغط على تبويب مفتوح يعيده إلى أعلاه
+final homeTop = ValueNotifier<int>(0);
+
 class Shell extends StatefulWidget {
   const Shell({super.key});
 
@@ -27,7 +30,8 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int tab = 0;
-  int version = 0;
+  int version = 0, reelsRound = 0;
+  bool reelsOpened = false;
 
   @override
   void initState() {
@@ -43,7 +47,7 @@ class _ShellState extends State<Shell> {
       Feed(key: ValueKey('feed$version'), onCreateStory: () => create('story')),
       const SearchScreen(),
       const SizedBox(),
-      tab == 3 ? Reels(key: ValueKey('reels$version')) : const SizedBox(),
+      reelsOpened ? Reels(key: ValueKey('reels$version-$reelsRound')) : const SizedBox(),
       ProfileScreen(key: ValueKey('me$version'), userId: myId),
     ];
     return Scaffold(
@@ -58,7 +62,14 @@ class _ShellState extends State<Shell> {
             return;
           }
           if (i == 3) muted.value = false;
-          setState(() => tab = i);
+          if (i == tab && i == 0) homeTop.value++;
+          setState(() {
+            if (i == 3) {
+              if (tab == 3) reelsRound++;
+              reelsOpened = true;
+            }
+            tab = i;
+          });
         },
         destinations: [
           NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'الرئيسية'),
@@ -109,6 +120,16 @@ class _FeedState extends State<Feed> {
   late final List<StreamSubscription<Object?>> feeds;
   Timer? countWait;
   bool counted = false;
+  final scroll = ScrollController();
+
+  void toTop() {
+    if (!scroll.hasClients) return;
+    if (scroll.offset > 10) {
+      scroll.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+    } else {
+      load();
+    }
+  }
 
   @override
   void initState() {
@@ -117,6 +138,7 @@ class _FeedState extends State<Feed> {
     feeds = [live.messages.listen((_) => countSoon()), live.gone.listen((_) => countSoon()), live.resync.listen((_) => countSoon())];
     load();
     counts();
+    homeTop.addListener(toTop);
   }
 
   @override
@@ -126,6 +148,8 @@ class _FeedState extends State<Feed> {
       s.cancel();
     }
     countWait?.cancel();
+    homeTop.removeListener(toTop);
+    scroll.dispose();
     super.dispose();
   }
 
@@ -226,10 +250,22 @@ class _FeedState extends State<Feed> {
   Widget build(BuildContext context) {
     Widget bubble(Json profile, String label, List<Json>? list) => GestureDetector(
           onTap: list == null ? widget.onCreateStory : () => openStory(context, list),
+          onLongPress: profile['id'] == myId ? widget.onCreateStory : null,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Avatar(profile, size: 60),
+              Stack(clipBehavior: Clip.none, children: [
+                IgnorePointer(child: Avatar(profile, size: 60)),
+                if (profile['id'] == myId)
+                  Positioned(
+                    bottom: -2,
+                    left: -2,
+                    child: GestureDetector(
+                      onTap: widget.onCreateStory,
+                      child: const CircleAvatar(radius: 11, backgroundColor: Color(0xFFF50263), child: Icon(Icons.add, size: 16, color: Colors.white)),
+                    ),
+                  ),
+              ]),
               const SizedBox(height: 4),
               Text(label, style: const TextStyle(fontSize: 12)),
             ]),
@@ -248,6 +284,8 @@ class _FeedState extends State<Feed> {
           : RefreshIndicator(
               onRefresh: load,
               child: ListView.builder(
+                controller: scroll,
+                physics: const AlwaysScrollableScrollPhysics(),
                 itemCount: posts!.length + 1,
                 itemBuilder: (context, i) {
                   if (i >= posts!.length - 2) Future.microtask(next);
@@ -255,13 +293,20 @@ class _FeedState extends State<Feed> {
                   return Column(children: [
                     SizedBox(
                       height: 100,
-                      child: ValueListenableBuilder<Map<String, List<Json>>>(
-                        valueListenable: activeStories,
-                        builder: (context, byAuthor, _) => ListView(scrollDirection: Axis.horizontal, children: [
-                        bubble(me!, byAuthor[myId] == null ? 'أضف قصة' : 'قصتك', byAuthor[myId]),
-                        for (final e in byAuthor.entries)
-                          if (e.key != myId) bubble(e.value.first['profile'] as Json, (e.value.first['profile'] as Json)['username'] as String, e.value),
-                        ]),
+                      child: ListenableBuilder(
+                        listenable: Listenable.merge([activeStories, seenStories]),
+                        builder: (context, _) {
+                          final byAuthor = activeStories.value;
+                          bool seen(String id) => byAuthor[id]!.every((s) => seenStories.value.contains(s['id']));
+                          // من أتابعهم فقط، وغير المشاهَد أولاً
+                          final others = [for (final id in feedIds) if (id != myId && byAuthor[id] != null) id];
+                          final order = [...others.where((id) => !seen(id)), ...others.where(seen)];
+                          homeStories = [if (byAuthor[myId] != null) myId, ...order];
+                          return ListView(scrollDirection: Axis.horizontal, children: [
+                            bubble(me!, byAuthor[myId] == null ? 'أضف قصة' : 'قصتك', byAuthor[myId]),
+                            for (final id in order) bubble(byAuthor[id]!.first['profile'] as Json, (byAuthor[id]!.first['profile'] as Json)['username'] as String, byAuthor[id]),
+                          ]);
+                        },
                       ),
                     ),
                     const Divider(height: 1),
@@ -371,7 +416,10 @@ class _ReelPageState extends State<ReelPage> with Likes<ReelPage> {
         bottom: 24,
         child: Column(children: [
           side(liked ? Icons.favorite : Icons.favorite_border, hideLikes ? '' : '$likes', like, liked ? const Color(0xFFFF2D55) : Colors.white),
-          if (post['comments_off'] != true) side(Icons.mode_comment_outlined, '${post['comment_count']}', () => openComments(context, post)),
+          if (post['comments_off'] != true) side(Icons.mode_comment_outlined, '${post['comment_count']}', () async {
+            await openComments(context, post);
+            if (mounted) setState(() {});
+          }),
           if (post['allow_share'] != false || post['author'] == myId) side(Icons.send_outlined, '', () => sharePost(context, post)),
           if (post['author'] != myId && post['allow_repost'] != false) MarkButton.repost(post, color: Colors.white, size: 30),
           MarkButton.save(post, color: Colors.white, size: 30),
@@ -397,6 +445,7 @@ class _ReelPageState extends State<ReelPage> with Likes<ReelPage> {
               OutlinedButton(onPressed: follow, style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white70)), child: const Text('متابعة')),
             ],
           ]),
+          if (((post['location'] as String?) ?? '').isNotEmpty) Text('📍 ${post['location']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12)),
           if (post['ai_label'] == true) const Text('أُنشئ بالذكاء الاصطناعي', style: TextStyle(color: Colors.white70, fontSize: 12)),
           if (caption.isNotEmpty) Text(caption, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)])),
         ]),

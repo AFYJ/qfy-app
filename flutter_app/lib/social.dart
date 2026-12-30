@@ -187,6 +187,7 @@ class FollowButton extends StatefulWidget {
 
 class _FollowButtonState extends State<FollowButton> {
   String? state;
+  bool busy = false;
 
   @override
   void initState() {
@@ -197,9 +198,12 @@ class _FollowButtonState extends State<FollowButton> {
   }
 
   Future<void> toggle() async {
+    if (busy) return;
+    busy = true;
     final row = <String, Object>{'follower': myId, 'following': widget.person['id'] as String};
     final next = state != null ? null : (widget.person['is_private'] == true ? 'pending' : 'active');
     final ok = await attempt(context, () => next == null ? sb.from('follows').delete().match(row) : sb.from('follows').insert({...row, 'status': next}));
+    busy = false;
     if (ok && mounted) setState(() => state = next);
   }
 
@@ -265,10 +269,16 @@ class _ModerationState extends State<Moderation> {
     load();
   }
 
-  Future<void> load() => attempt(context, () async {
+  bool failed = false;
+
+  Future<void> load() async {
+    if (failed) setState(() => failed = false);
+    final ok = await attempt(context, () async {
         final rows = await sb.from('reports').select().order('created_at', ascending: false).limit(100);
         if (mounted) setState(() => reports = rows);
       });
+    if (!ok && mounted) setState(() => failed = true);
+  }
 
   Future<void> run(Future<void> Function() action) async {
     await attempt(context, action);
@@ -280,9 +290,9 @@ class _ModerationState extends State<Moderation> {
   Future<void> removePost(Json r) async {
     if (!await confirm(context, 'حذف المنشور نهائياً؟', 'حذف')) return;
     await run(() async {
-      final post = await sb.from('posts').select('media_path').eq('id', r['post_id'] as String).maybeSingle();
+      final post = await sb.from('posts').select().eq('id', r['post_id'] as String).maybeSingle();
       if (post != null) {
-        await sb.storage.from('media').remove([post['media_path'] as String]);
+        await sb.storage.from('media').remove(mediaFiles(post));
         await sb.from('posts').delete().eq('id', r['post_id'] as String);
       }
     });
@@ -299,7 +309,7 @@ class _ModerationState extends State<Moderation> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('لوحة الإشراف')),
         body: reports == null
-            ? const Center(child: CircularProgressIndicator())
+            ? Waiting(failed: failed, retry: load)
             : reports!.isEmpty
                 ? const Center(child: Text('لا توجد بلاغات'))
                 : ListView(children: [

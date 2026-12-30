@@ -57,6 +57,7 @@ typedef Conversation = ({Json peer, Json last, int unread, bool pinned, bool arc
 
 class _InboxState extends State<Inbox> {
   List<Conversation>? chats;
+  bool failed = false;
   bool archived = false;
   String filter = '';
   Timer? wait;
@@ -91,27 +92,13 @@ class _InboxState extends State<Inbox> {
 
   Future<void> load() async {
     if (!mounted) return;
-    await attempt(context, () async {
-      final rows = await sb
-          .from('messages')
-          .select('id,sender,recipient,kind,body,created_at,read_at')
-          .or('sender.eq.$myId,recipient.eq.$myId')
-          .order('created_at', ascending: false)
-          .limit(250);
+    if (failed) setState(() => failed = false);
+    final ok = await attempt(context, () async {
+      final rows = await sb.rpc<List<dynamic>>('my_chats');
       final prefs = await sb.from('chat_prefs').select().eq('user_id', myId);
-      final hides = await sb.from('message_hides').select('message_id').eq('user_id', myId);
-      final hidden = {for (final h in hides) h['message_id']};
       final pref = {for (final p in prefs) p['other_id']: p};
-      final last = <String, Json>{};
-      final unread = <String, int>{};
-      for (final m in rows) {
-        final other = (m['sender'] == myId ? m['recipient'] : m['sender']) as String;
-        final cleared = pref[other]?['cleared_at'] as String?;
-        if (hidden.contains(m['id'])) continue;
-        if (cleared != null && !DateTime.parse(m['created_at'] as String).isAfter(DateTime.parse(cleared))) continue;
-        last.putIfAbsent(other, () => m);
-        if (m['recipient'] == myId && m['read_at'] == null) unread[other] = (unread[other] ?? 0) + 1;
-      }
+      final last = <String, Json>{for (final r in rows) (r as Map)['peer'] as String: (r['msg'] as Map).cast<String, dynamic>()};
+      final unread = <String, int>{for (final r in rows) (r as Map)['peer'] as String: (r['unread'] as num).toInt()};
       final people = last.isEmpty ? <Json>[] : await sb.from('profiles').select().inFilter('id', last.keys.toList());
       final list = <Conversation>[
         for (final p in people)
@@ -128,6 +115,7 @@ class _InboxState extends State<Inbox> {
           : (b.last['created_at'] as String).compareTo(a.last['created_at'] as String));
       if (mounted) setState(() => chats = list);
     });
+    if (!ok && mounted && chats == null) setState(() => failed = true);
   }
 
   Future<void> open(Json peer) async {
@@ -191,7 +179,7 @@ class _InboxState extends State<Inbox> {
         IconButton(onPressed: start, icon: const Icon(Icons.edit_square)),
       ]),
       body: list == null
-          ? const Center(child: CircularProgressIndicator())
+          ? Waiting(failed: failed, retry: load)
           : RefreshIndicator(
               onRefresh: load,
               child: ListView(physics: const AlwaysScrollableScrollPhysics(), children: [
@@ -265,6 +253,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Json? replyTo;
   bool sending = false, recording = false, older = false, loadingOlder = false;
   Color color = chatColors.first;
+  bool loadFailed = false;
   late final RealtimeChannel pair;
   late final List<StreamSubscription<Object?>> feeds;
   late final Timer poll;
@@ -412,7 +401,9 @@ class _ChatScreenState extends State<ChatScreen> {
   PostgrestFilterBuilder<List<Json>> between() =>
       sb.from('messages').select().or('and(sender.eq.$myId,recipient.eq.$peerId),and(sender.eq.$peerId,recipient.eq.$myId)');
 
-  Future<void> load() => attempt(context, () async {
+  Future<void> load() async {
+    if (loadFailed) setState(() => loadFailed = false);
+    final ok = await attempt(context, () async {
         final pref = await sb.from('chat_prefs').select().eq('user_id', myId).eq('other_id', peerId).maybeSingle();
         final hides = await sb.from('message_hides').select('message_id').eq('user_id', myId);
         final rows = await between().order('created_at', ascending: false).limit(40);
@@ -425,6 +416,8 @@ class _ChatScreenState extends State<ChatScreen> {
         put([for (final m in messages ?? <Json>[]) if (m['pending'] == true) m, for (final m in rows) if (keep(m)) m]);
         if (rows.any((m) => m['recipient'] == myId && m['read_at'] == null)) markRead();
       });
+    if (!ok && mounted && messages == null) setState(() => loadFailed = true);
+  }
 
   Future<void> loadOlder() async {
     if (!older || loadingOlder || messages == null || messages!.isEmpty) return;
@@ -852,7 +845,7 @@ class _ChatScreenState extends State<ChatScreen> {
           child: Column(children: [
             Expanded(
               child: list == null
-                  ? const Center(child: CircularProgressIndicator())
+                  ? Waiting(failed: loadFailed, retry: load)
                   : ListView.builder(
                       controller: scroll,
                       reverse: true,

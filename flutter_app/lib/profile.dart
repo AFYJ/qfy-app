@@ -121,7 +121,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } catch (_) {}
   }
 
+  bool following_ = false;
+
   Future<void> follow() async {
+    if (following_) return;
+    following_ = true;
     final row = {'follower': myId, 'following': widget.userId};
     await attempt(context, () async {
       if (state != null) {
@@ -131,6 +135,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
     });
     await load();
+    following_ = false;
   }
 
   Widget count(int n, String label, [VoidCallback? onTap]) => Expanded(

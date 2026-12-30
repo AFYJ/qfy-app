@@ -167,6 +167,7 @@ class InteractionSettings extends StatefulWidget {
 
 class _InteractionSettingsState extends State<InteractionSettings> {
   Json? prefs;
+  bool failed = false;
   List<Json> restricted = [], tags = [];
 
   @override
@@ -176,6 +177,7 @@ class _InteractionSettingsState extends State<InteractionSettings> {
   }
 
   Future<void> load() async {
+    if (failed) setState(() => failed = false);
     try {
       final row = await sb.from('interaction_prefs').select().eq('user_id', myId).maybeSingle();
       final r = await sb.from('comment_restricted').select('user_id, profile:profiles!comment_restricted_user_id_fkey(username)').eq('owner', myId);
@@ -187,7 +189,10 @@ class _InteractionSettingsState extends State<InteractionSettings> {
         tags = [for (final x in t) if (x['post'] != null) x];
       });
     } catch (e) {
-      if (mounted) toast(context, errorText(e));
+      if (mounted) {
+        setState(() => failed = prefs == null);
+        toast(context, errorText(e));
+      }
     }
   }
 
@@ -209,7 +214,7 @@ class _InteractionSettingsState extends State<InteractionSettings> {
     return Scaffold(
       appBar: AppBar(title: const Text('التعليقات والإشارات')),
       body: p == null
-          ? const Center(child: CircularProgressIndicator())
+          ? Waiting(failed: failed, retry: load)
           : ListView(children: [
               header('فلترة التعليقات'),
               ListTile(

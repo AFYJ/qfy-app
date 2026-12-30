@@ -214,17 +214,23 @@ class _BlockedState extends State<Blocked> {
     load();
   }
 
-  Future<void> load() => attempt(context, () async {
+  bool failed = false;
+
+  Future<void> load() async {
+    if (failed) setState(() => failed = false);
+    final ok = await attempt(context, () async {
         final rows = await sb.from('blocks').select('blocked').eq('blocker', myId);
         final list = rows.isEmpty ? <Json>[] : await sb.from('profiles').select().inFilter('id', [for (final r in rows) r['blocked'] as String]);
         if (mounted) setState(() => people = list);
       });
+    if (!ok && mounted) setState(() => failed = true);
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('الحسابات المحظورة')),
         body: people == null
-            ? const Center(child: CircularProgressIndicator())
+            ? Waiting(failed: failed, retry: load)
             : people!.isEmpty
                 ? const Center(child: Text('لم تحظر أحداً'))
                 : ListView(children: [

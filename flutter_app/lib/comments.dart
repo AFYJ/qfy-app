@@ -52,6 +52,7 @@ class _CommentsState extends State<Comments> {
     final parent = replyTo?['parent'] ?? replyTo?['id'];
     final ok = await attempt(context, () => sb.from('comments').insert({'post_id': widget.post['id'], 'author': myId, 'body': text, if (parent != null) 'parent': parent}));
     sending = false;
+    if (ok) widget.post['comment_count'] = (widget.post['comment_count'] as int) + 1;
     if (ok && mounted) {
       body.clear();
       if (parent != null) open.add(parent as String);
@@ -91,6 +92,9 @@ class _CommentsState extends State<Comments> {
           await moderate(true, false);
         case 'delete':
           await sb.from('comments').delete().eq('id', c['id'] as String);
+          final gone = 1 + (list ?? <Json>[]).where((r) => r['parent'] == c['id']).length;
+          final left = (widget.post['comment_count'] as int) - gone;
+          widget.post['comment_count'] = left < 0 ? 0 : left;
         case 'report':
           await sb.from('reports').insert({'reporter': myId, 'post_id': widget.post['id'], 'reason': 'تعليق: ${c['body']}'.characters.take(200).toString()});
       }

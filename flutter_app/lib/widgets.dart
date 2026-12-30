@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'settings.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'comments.dart';
 import 'data.dart';
@@ -58,39 +60,85 @@ class Avatar extends StatelessWidget {
   }
 }
 
+/// انتظار، وعند الفشل زر إعادة المحاولة بدل دائرة لا تنتهي
+class Waiting extends StatelessWidget {
+  const Waiting({super.key, required this.failed, required this.retry});
+  final bool failed;
+  final VoidCallback retry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: failed
+            ? Column(mainAxisSize: MainAxisSize.min, children: [
+                const Text('تعذر التحميل. تحقق من الإنترنت'),
+                const SizedBox(height: 12),
+                FilledButton(onPressed: retry, child: const Text('إعادة المحاولة')),
+              ])
+            : const CircularProgressIndicator(),
+      );
+}
+
 void openProfile(BuildContext context, String id) =>
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProfileScreen(userId: id)));
 
 /// الإعجاب المشترك بين المنشور والمقطع: يتغير القلب فوراً ويُلغى إن فشل الحفظ
 mixin Likes<T extends StatefulWidget> on State<T> {
   Json get post;
-  bool liked = false;
+  late bool liked = post['liked'] == true;
   late int likes = post['like_count'] as int;
+  bool _liking = false, _touched = false;
 
   bool get hideLikes => ((post['profile'] as Json)['hide_likes'] == true || post['hide_likes'] == true) && post['author'] != myId;
 
   @override
   void initState() {
     super.initState();
+    if (post['liked'] != null) return;
     sb.from('likes').select().eq('post_id', post['id'] as String).eq('user_id', myId).maybeSingle().then((r) {
+      if (_touched) return;
+      post['liked'] = r != null;
       if (mounted) setState(() => liked = r != null);
     }).catchError((Object _) {});
   }
 
+  /// الحالة تُحفظ في المنشور نفسه فتبقى بعد التمرير
+  void _show(bool on, int count) {
+    post['liked'] = on;
+    post['like_count'] = count;
+    if (mounted) {
+      setState(() {
+        liked = on;
+        likes = count;
+      });
+    }
+  }
+
   Future<void> like() async {
-    final on = !liked;
-    void show(bool v) => setState(() {
-          liked = v;
-          likes += v ? 1 : -1;
-        });
-    show(on);
+    if (_liking) return;
+    _liking = _touched = true;
+    final on = !liked, before = likes;
+    _show(on, before + (on ? 1 : -1));
     final row = <String, Object>{'post_id': post['id'] as String, 'user_id': myId};
-    final ok = await attempt(context, () => on ? sb.from('likes').insert(row) : sb.from('likes').delete().match(row));
-    if (!ok && mounted) show(!on);
+    try {
+      on ? await sb.from('likes').insert(row) : await sb.from('likes').delete().match(row);
+    } on PostgrestException catch (e) {
+      // كان معجَباً به من قبل
+      if (e.code == '23505') {
+        _show(true, before);
+      } else {
+        _show(!on, before);
+        if (mounted) toast(context, errorText(e));
+      }
+    } catch (e) {
+      _show(!on, before);
+      if (mounted) toast(context, errorText(e));
+    } finally {
+      _liking = false;
+    }
   }
 }
 
-void openComments(BuildContext context, Json post) => showModalBottomSheet<void>(
+Future<void> openComments(BuildContext context, Json post) => showModalBottomSheet<void>(
     context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true, builder: (_) => Comments(post));
 
 void sharePost(BuildContext context, Json post) => showModalBottomSheet<void>(
@@ -102,6 +150,7 @@ Future<void> postAction(BuildContext context, Json p, String action, VoidCallbac
     if (changed == true) onChanged();
     return;
   }
+  if (action == 'delete' && (!await confirm(context, 'حذف هذا المنشور نهائياً؟ لا يمكن التراجع.', 'حذف') || !context.mounted)) return;
   final ok = await attempt(context, () async {
     if (action == 'delete') {
       await sb.from('posts').delete().eq('id', p['id'] as String);
@@ -165,6 +214,7 @@ class _PostCardState extends State<PostCard> with Likes<PostCard> {
       ListTile(
         leading: Avatar(author, size: 36),
         title: Text(author['username'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: ((p['location'] as String?) ?? '').isEmpty ? null : Text(p['location'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
         onTap: () => openProfile(context, p['author'] as String),
         trailing: PopupMenuButton<String>(
           onSelected: (v) => postAction(context, p, v, widget.onChanged),
@@ -193,7 +243,10 @@ class _PostCardState extends State<PostCard> with Likes<PostCard> {
         IconButton(onPressed: like, icon: Icon(liked ? Icons.favorite : Icons.favorite_border, color: liked ? const Color(0xFFFF2D55) : null)),
         if (!hideLikes) Text('$likes'),
         if (p['comments_off'] != true) ...[
-          IconButton(onPressed: () => openComments(context, p), icon: const Icon(Icons.mode_comment_outlined)),
+          IconButton(onPressed: () async {
+            await openComments(context, p);
+            if (mounted) setState(() {});
+          }, icon: const Icon(Icons.mode_comment_outlined)),
           Text('${p['comment_count']}'),
         ],
         if (p['allow_share'] != false || p['author'] == myId) IconButton(onPressed: () => sharePost(context, p), icon: const Icon(Icons.send_outlined)),
@@ -285,12 +338,14 @@ class _ViewCounterState extends State<ViewCounter> {
   Widget build(BuildContext context) {
     final p = widget.post;
     if (p['media_type'] != 'video' || p['author'] == myId) return widget.child;
+    final active = TabActive.of(context);
+    if (!active) wait?.cancel();
     final id = p['id'] as String;
     return VisibilityDetector(
       key: ValueKey('view-$id-$hashCode'),
       onVisibilityChanged: (info) {
         wait?.cancel();
-        if (info.visibleFraction < .6 || _done.contains('$myId$id')) return;
+        if (!active || info.visibleFraction < .6 || _done.contains('$myId$id')) return;
         wait = Timer(const Duration(seconds: 2), () {
           if (!mounted) return;
           _done.add('$myId$id');

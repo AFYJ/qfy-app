@@ -15,6 +15,8 @@ Future<void> loadMarks() async {
   }
 }
 
+final _busy = <String>{};
+
 /// زر يتغير فوراً ويعود إن فشل الحفظ
 class MarkButton extends StatelessWidget {
   const MarkButton.save(this.post, {super.key, this.color, this.size = 24}) : repost = false;
@@ -29,10 +31,12 @@ class MarkButton extends StatelessWidget {
     final table = repost ? 'reposts' : 'saves';
     final id = post['id'] as String;
     final on = !set.value.contains(id);
+    if (!_busy.add('$table$id')) return;
     void show(bool v) => set.value = v ? {...set.value, id} : ({...set.value}..remove(id));
     show(on);
     final row = <String, Object>{'post_id': id, 'user_id': myId};
     final ok = await attempt(context, () => on ? sb.from(table).insert(row) : sb.from(table).delete().match(row));
+    _busy.remove('$table$id');
     if (!ok) {
       show(!on);
     } else if (context.mounted) {
