@@ -2,14 +2,18 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'data.dart';
+import 'drafts.dart';
+import 'studio.dart';
 import 'media.dart';
 import 'publishing.dart';
 
 /// التعديل قبل النشر: الأبعاد، التكبير والتحريك، الكتابة والملصقات
 class Editor extends StatefulWidget {
-  const Editor(this.file, {super.key, required this.video, required this.kind});
+  const Editor(this.file, {super.key, required this.video, required this.kind, this.draft});
+  final Json? draft;
   final File file;
   final bool video;
   final String kind;
@@ -18,7 +22,7 @@ class Editor extends StatefulWidget {
   State<Editor> createState() => _EditorState();
 }
 
-class _EditorState extends State<Editor> {
+class _EditorState extends State<Editor> with WidgetsBindingObserver {
   final caption = TextEditingController();
   final boundary = GlobalKey();
   final overlays = <Json>[];
@@ -33,6 +37,16 @@ class _EditorState extends State<Editor> {
   Json? prefs;
   final location = TextEditingController();
   final alt = TextEditingController();
+  final extras = <File>[];
+  File? cover;
+  DateTime? publishAt;
+  bool ai = false, sent = false;
+  late final draftId = (widget.draft?['id'] as String?) ?? newId();
+  List<Json> lists = [];
+
+  String get quality => (prefs?['quality'] as String?) ?? 'standard';
+  double get renderWidth => quality == 'saver' ? 1080 : (quality == 'high' ? 2048 : 1440);
+  int get jpeg => quality == 'saver' ? 80 : (quality == 'high' ? 95 : 90);
 
   double get ratio => chosen ?? (original ?? 4 / 5).clamp(widget.kind == 'post' ? .8 : .5, 1.91);
   Json get frame => {'r': ratio, 'fit': fill ? 'cover' : 'contain', 'x': x, 'y': y, 'z': zoom};
@@ -41,10 +55,15 @@ class _EditorState extends State<Editor> {
   void initState() {
     super.initState();
     widget.video ? loadVideo() : loadImage();
-    if (widget.kind != 'story') {
-      loadPrefs().then((p) {
-        if (mounted) setState(() => prefs = p);
-      });
+    WidgetsBinding.instance.addObserver(this);
+    restore();
+    loadPrefs().then((p) {
+      if (mounted) setState(() => prefs = {...p, ...?(widget.draft?['prefs'] as Map?)?.cast<String, dynamic>()});
+    });
+    if (widget.kind == 'story') {
+      sb.from('audience_lists').select().then((r) {
+        if (mounted) setState(() => lists = r);
+      }).catchError((Object _) {});
     }
   }
 
@@ -69,11 +88,97 @@ class _EditorState extends State<Editor> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     player?.dispose();
     caption.dispose();
     location.dispose();
     alt.dispose();
     super.dispose();
+  }
+
+  void restore() {
+    final d = widget.draft;
+    if (d == null) return;
+    caption.text = d['caption'] as String;
+    location.text = d['location'] as String;
+    alt.text = d['alt'] as String;
+    overlays.addAll([for (final o in d['overlays'] as List) (o as Map).cast<String, dynamic>()]);
+    chosen = (d['chosen'] as num?)?.toDouble();
+    zoom = (d['zoom'] as num).toDouble();
+    x = (d['x'] as num).toDouble();
+    y = (d['y'] as num).toDouble();
+    fill = d['fill'] == true;
+    hours = d['hours'] as int;
+    audience = d['audience'] as String;
+    ai = d['ai'] == true;
+    extras.addAll([for (final p in d['extras'] as List) File(p as String)]);
+    if (d['cover'] != null) cover = File(d['cover'] as String);
+    final at = d['publishAt'] == null ? null : DateTime.parse(d['publishAt'] as String);
+    if (at != null && at.isAfter(DateTime.now())) publishAt = at;
+  }
+
+  Json snapshot() => {
+        'id': draftId,
+        'kind': widget.kind,
+        'video': widget.video,
+        'file': widget.file.path,
+        'extras': [for (final f in extras) f.path],
+        'cover': cover?.path,
+        'caption': caption.text,
+        'location': location.text,
+        'alt': alt.text,
+        'overlays': overlays,
+        'chosen': chosen,
+        'zoom': zoom,
+        'x': x,
+        'y': y,
+        'fill': fill,
+        'hours': hours,
+        'audience': audience,
+        'ai': ai,
+        'prefs': prefs,
+        'publishAt': publishAt?.toIso8601String(),
+      };
+
+  Future<bool> keepDraft() => attempt(context, () => saveDraft(snapshot()));
+
+  /// حفظ تلقائي عند مغادرة التطبيق
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && !sent && !busy) saveDraft(snapshot()).catchError((Object _) {});
+  }
+
+  Future<void> leave() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: const Text('حفظ هذا العمل كمسودة؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, 'drop'), child: const Text('تجاهل')),
+          TextButton(onPressed: () => Navigator.pop(context, 'save'), child: const Text('حفظ مسودة')),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'save') {
+      if (!await keepDraft()) return;
+    } else {
+      await deleteDraft(draftId);
+    }
+    sent = true;
+    if (mounted) Navigator.pop(context, false);
+  }
+
+  Future<void> addPhotos() async {
+    final files = await ImagePicker().pickMultiImage(maxWidth: renderWidth, imageQuality: jpeg);
+    if (!mounted || files.isEmpty) return;
+    if (extras.length + files.length > 9) toast(context, 'حتى 10 صور في المنشور');
+    setState(() => extras.addAll([for (final f in files.take(9 - extras.length)) File(f.path)]));
+  }
+
+  Future<void> pickCover() async {
+    final f = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: renderWidth, imageQuality: jpeg);
+    if (f != null && mounted) setState(() => cover = File(f.path));
   }
 
   void add(String value, double size) {
@@ -115,12 +220,12 @@ class _EditorState extends State<Editor> {
     setState(() => selected = null);
     await WidgetsBinding.instance.endOfFrame;
     final box = boundary.currentContext!.findRenderObject() as RenderRepaintBoundary;
-    final image = await box.toImage(pixelRatio: 1440 / box.size.width);
+    final image = await box.toImage(pixelRatio: renderWidth / box.size.width);
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
     final out = File('${Directory.systemTemp.path}/${newId()}.png');
     await out.writeAsBytes(data!.buffer.asUint8List());
-    return toJpeg(out);
+    return toJpeg(out, jpeg);
   }
 
   Future<void> send() async {
@@ -135,15 +240,30 @@ class _EditorState extends State<Editor> {
         overlays: widget.video ? overlays : const [],
         frame: widget.video ? frame : {'r': ratio},
         hours: hours,
-        audience: audience,
+        audience: audience.startsWith('list:') ? 'list' : audience,
+        extras: extras,
+        cover: widget.video ? cover : null,
         extra: widget.kind == 'story'
-            ? const {}
-            : {...prefColumns(prefs!), 'location': location.text.trim(), if (!widget.video) 'alt': alt.text.trim()},
+            ? {if (audience.startsWith('list:')) 'list_id': audience.substring(5), if (ai) 'ai_label': true}
+            : {
+                ...prefColumns(prefs!),
+                'location': location.text.trim(),
+                if (!widget.video) 'alt': alt.text.trim(),
+                if (ai) 'ai_label': true,
+                if (publishAt != null) 'publish_at': publishAt!.toUtc().toIso8601String(),
+              },
       );
+      sent = true;
+      await deleteDraft(draftId).catchError((Object _) {});
     });
     if (!mounted) return;
     if (ok) {
-      Navigator.pop(context, true);
+      setState(() => sent = true);
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted) {
+        toast(context, publishAt == null ? 'تم النشر' : 'تمت الجدولة');
+        Navigator.pop(context, true);
+      }
     } else {
       setState(() => busy = false);
     }
@@ -194,8 +314,24 @@ class _EditorState extends State<Editor> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('تعديل'), actions: [TextButton(onPressed: busy || (widget.kind != 'story' && prefs == null) ? null : send, child: Text(busy ? 'جارٍ النشر…' : 'نشر'))]),
+  Widget build(BuildContext context) => PopScope(
+        canPop: sent,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && !busy) leave();
+        },
+        child: page(context),
+      );
+
+  Widget page(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('تعديل'), actions: [
+          IconButton(
+              tooltip: 'حفظ مسودة',
+              icon: const Icon(Icons.drafts_outlined),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (await keepDraft() && context.mounted) toast(context, 'حُفظت المسودة');
+                    }),TextButton(onPressed: busy || prefs == null ? null : send, child: Text(busy ? 'جارٍ النشر…' : (publishAt == null ? 'نشر' : 'جدولة')))]),
         body: ListView(padding: const EdgeInsets.all(12), children: [
           if (busy) const LinearProgressIndicator(),
           SizedBox(height: MediaQuery.of(context).size.height * .5, child: Center(child: stage())),
@@ -240,11 +376,47 @@ class _EditorState extends State<Editor> {
               for (final h in [6, 12, 24, 48]) ChoiceChip(label: Text('$h س'), selected: hours == h, onSelected: (_) => setState(() => hours = h)),
             ]),
             Wrap(alignment: WrapAlignment.center, spacing: 6, children: [
-              for (final a in const [('', 'حسب إعداداتي'), ('everyone', 'الجميع'), ('followers', 'المتابعون'), ('close', 'المقرّبون')])
+              for (final a in [('', 'حسب إعداداتي'), ('everyone', 'الجميع'), ('followers', 'المتابعون'), ('close', 'المقرّبون'), for (final l in lists) ('list:${l['id']}', l['name'] as String)])
                 ChoiceChip(label: Text(a.$2), selected: audience == a.$1, onSelected: (_) => setState(() => audience = a.$1)),
             ]),
           ],
-          TextField(controller: caption, maxLength: 2200, minLines: 1, maxLines: 3, decoration: const InputDecoration(labelText: 'الوصف والهاشتاكات')),
+          TextField(controller: caption, maxLength: 2200, minLines: 1, maxLines: 3, decoration: const InputDecoration(labelText: 'الوصف والهاشتاكات و @الإشارات')),
+          if (!widget.video && widget.kind == 'post') ...[
+            ListTile(leading: const Icon(Icons.add_photo_alternate_outlined), title: const Text('إضافة صور أخرى'), subtitle: Text('${extras.length + 1} من 10. اضغط مطولاً على صورة لتقديمها'), onTap: addPhotos),
+            if (extras.isNotEmpty)
+              SizedBox(
+                height: 80,
+                child: ListView(scrollDirection: Axis.horizontal, children: [
+                  for (var i = 0; i < extras.length; i++)
+                    GestureDetector(
+                      onLongPress: () => setState(() => extras.insert(0, extras.removeAt(i))),
+                      child: Stack(children: [
+                        Padding(padding: const EdgeInsets.all(4), child: Image.file(extras[i], width: 72, height: 72, fit: BoxFit.cover, cacheWidth: 200)),
+                        Positioned(top: 0, left: 0, child: GestureDetector(onTap: () => setState(() => extras.removeAt(i)), child: const CircleAvatar(radius: 11, child: Icon(Icons.close, size: 14)))),
+                      ]),
+                    ),
+                ]),
+              ),
+          ],
+          if (widget.video && widget.kind != 'story')
+            ListTile(
+              leading: cover == null ? const Icon(Icons.image_outlined) : Image.file(cover!, width: 40, height: 40, fit: BoxFit.cover),
+              title: const Text('صورة الغلاف'),
+              subtitle: const Text('اختيارية، من المعرض'),
+              onTap: pickCover,
+            ),
+          SwitchListTile(secondary: const Icon(Icons.auto_awesome), title: const Text('أُنشئ أو عُدّل بالذكاء الاصطناعي'), value: ai, onChanged: (v) => setState(() => ai = v)),
+          if (widget.kind != 'story')
+            ListTile(
+              leading: const Icon(Icons.schedule),
+              title: Text(publishAt == null ? 'جدولة النشر' : timeLabel(publishAt!)),
+              subtitle: const Text('بتوقيت هاتفك'),
+              trailing: publishAt == null ? null : IconButton(onPressed: () => setState(() => publishAt = null), icon: const Icon(Icons.close)),
+              onTap: () async {
+                final at = await pickTime(context, publishAt);
+                if (at != null && mounted) setState(() => publishAt = at);
+              },
+            ),
           if (widget.kind != 'story') ...[
             TextField(controller: location, maxLength: 80, decoration: const InputDecoration(labelText: 'الموقع (اختياري)')),
             if (!widget.video) TextField(controller: alt, maxLength: 500, decoration: const InputDecoration(labelText: 'وصف الصورة لقارئ الشاشة (اختياري)')),
@@ -253,7 +425,7 @@ class _EditorState extends State<Editor> {
                 leading: const Icon(Icons.tune),
                 title: const Text('إعدادات النشر'),
                 subtitle: Text(audiences.firstWhere((a) => a.$1 == prefs!['audience'], orElse: () => audiences.first).$2),
-                children: [PrefControls(prefs!, onChanged: (k, v) => setState(() => prefs = {...prefs!, k: v}))],
+                children: [PrefControls(prefs!, quality: !widget.video, onChanged: (patch) => setState(() => prefs = {...prefs!, ...patch}))],
               ),
           ],
         ]),

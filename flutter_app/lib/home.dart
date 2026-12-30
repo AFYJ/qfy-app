@@ -85,7 +85,6 @@ class _ShellState extends State<Shell> {
         version++;
         tab = 0;
       });
-      toast(context, 'تم النشر');
     }
   }
 }
@@ -190,7 +189,7 @@ class _FeedState extends State<Feed> {
     final own = await q.order('created_at', ascending: false).limit(10);
     final full = own.length == 10;
     final last = own.isEmpty ? null : own.last['created_at'] as String;
-    final items = [for (final p in own) {...p, 'feed_at': p['created_at']}];
+    final items = [for (final p in own) if (!scheduled(p)) {...p, 'feed_at': p['created_at']}];
     try {
       var r = sb.from('reposts').select('created_at, profile:profiles(username), post:posts($postColumns)').inFilter('user_id', ids);
       if (before != null) r = r.lt('created_at', before);
@@ -285,8 +284,10 @@ class Reels extends StatefulWidget {
 class _ReelsState extends State<Reels> {
   late Future<List<Json>> list = load();
 
-  Future<List<Json>> load() =>
-      sb.from('posts').select(postColumns).eq('kind', 'reel').eq('archived', false).order('created_at', ascending: false).limit(30);
+  Future<List<Json>> load() async {
+    final rows = await sb.from('posts').select(postColumns).eq('kind', 'reel').eq('archived', false).order('created_at', ascending: false).limit(30);
+    return [for (final p in rows) if (!scheduled(p)) p];
+  }
 
   @override
   Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
@@ -361,16 +362,16 @@ class _ReelPageState extends State<ReelPage> with Likes<ReelPage> {
         onDoubleTap: () {
           if (!liked) like();
         },
-        child: Media(post, fit: wide ? BoxFit.contain : BoxFit.cover, onRatio: (r) {
+        child: ViewCounter(post, child: Media(post, fit: wide ? BoxFit.contain : BoxFit.cover, onRatio: (r) {
           if (mounted && wide != (r > .8)) setState(() => wide = r > .8);
-        }),
+        })),
       ),
       Positioned(
         left: 6,
         bottom: 24,
         child: Column(children: [
           side(liked ? Icons.favorite : Icons.favorite_border, hideLikes ? '' : '$likes', like, liked ? const Color(0xFFFF2D55) : Colors.white),
-          side(Icons.mode_comment_outlined, '${post['comment_count']}', () => openComments(context, post)),
+          if (post['comments_off'] != true) side(Icons.mode_comment_outlined, '${post['comment_count']}', () => openComments(context, post)),
           if (post['allow_share'] != false || post['author'] == myId) side(Icons.send_outlined, '', () => sharePost(context, post)),
           if (post['author'] != myId && post['allow_repost'] != false) MarkButton.repost(post, color: Colors.white, size: 30),
           MarkButton.save(post, color: Colors.white, size: 30),
@@ -396,6 +397,7 @@ class _ReelPageState extends State<ReelPage> with Likes<ReelPage> {
               OutlinedButton(onPressed: follow, style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white70)), child: const Text('متابعة')),
             ],
           ]),
+          if (post['ai_label'] == true) const Text('أُنشئ بالذكاء الاصطناعي', style: TextStyle(color: Colors.white70, fontSize: 12)),
           if (caption.isNotEmpty) Text(caption, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)])),
         ]),
       ),

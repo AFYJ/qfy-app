@@ -48,7 +48,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? state;
   bool failed = false;
   int section = 0;
-  List<Json> reposts = [], bookmarks = [];
+  List<Json> reposts = [], bookmarks = [], tagged = [];
   int revision = 0;
 
   bool get mine => widget.userId == myId;
@@ -109,10 +109,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       final a = await marked('reposts');
       final b = mine ? await marked('saves') : <Json>[];
+      final rows = await sb.from('mentions').select('post:posts($postColumns)').eq('user_id', widget.userId).eq('status', 'active').order('created_at', ascending: false).limit(60);
+      final t = [for (final r in rows) if (r['post'] != null && (r['post'] as Map)['archived'] != true) (r['post'] as Map).cast<String, dynamic>()];
       if (mounted) {
         setState(() {
           reposts = a;
           bookmarks = b;
+          tagged = [for (final x in t) if (!scheduled(x)) x];
         });
       }
     } catch (_) {}
@@ -170,12 +173,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final ordered = [for (final x in posts) if (x['pinned'] == true) x, for (final x in posts) if (x['pinned'] != true) x];
     final shown = locked
         ? <Json>[]
+        : section == 4
+            ? tagged
         : section == 2
             ? reposts
             : section == 3
                 ? bookmarks
-                : [for (final x in ordered) if ((x['kind'] == 'reel') == (section == 1)) x];
-    const nothing = ['لا توجد منشورات بعد', 'لا توجد مقاطع بعد', 'لم يُعد نشر شيء بعد', 'لا توجد محفوظات بعد'];
+                : [for (final x in ordered) if (!scheduled(x) && (x['kind'] == 'reel') == (section == 1)) x];
+    const nothing = ['لا توجد منشورات بعد', 'لا توجد مقاطع بعد', 'لم يُعد نشر شيء بعد', 'لا توجد محفوظات بعد', 'لم يُشر إليه أحد بعد'];
     return Scaffold(
       appBar: AppBar(
         title: mine
@@ -234,6 +239,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const ButtonSegment(value: 0, icon: Icon(Icons.grid_on), tooltip: 'المنشورات'),
                     const ButtonSegment(value: 1, icon: Icon(Icons.smart_display_outlined), tooltip: 'المقاطع'),
                     const ButtonSegment(value: 2, icon: Icon(Icons.repeat), tooltip: 'المعاد نشرها'),
+                    const ButtonSegment(value: 4, icon: Icon(Icons.alternate_email), tooltip: 'الإشارات'),
                     if (mine) const ButtonSegment(value: 3, icon: Icon(Icons.bookmark_border), tooltip: 'المحفوظات'),
                   ],
                   selected: {section},

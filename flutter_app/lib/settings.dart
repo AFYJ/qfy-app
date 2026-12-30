@@ -120,10 +120,11 @@ class _SettingsState extends State<Settings> {
         trailing: DropdownButton<String>(
           value: p[column] as String,
           underline: const SizedBox(),
-          items: const [
-            DropdownMenuItem(value: 'everyone', child: Text('الجميع')),
-            DropdownMenuItem(value: 'followers', child: Text('متابعوني')),
-            DropdownMenuItem(value: 'none', child: Text('لا أحد')),
+          items: [
+            const DropdownMenuItem(value: 'everyone', child: Text('الجميع')),
+            const DropdownMenuItem(value: 'followers', child: Text('متابعوني')),
+            if (column == 'comments_from') const DropdownMenuItem(value: 'following', child: Text('من أتابعهم')),
+            const DropdownMenuItem(value: 'none', child: Text('لا أحد')),
           ],
           onChanged: (v) => update({column: v}),
         ),
@@ -132,8 +133,8 @@ class _SettingsState extends State<Settings> {
   Future<void> remove() async {
     if (!await confirm(context, 'سيُحذف حسابك ومنشوراتك ورسائلك نهائياً ولا يمكن التراجع.', 'حذف الحساب') || !mounted) return;
     await attempt(context, () async {
-      final media = await sb.from('posts').select('media_path').eq('author', myId);
-      if (media.isNotEmpty) await sb.storage.from('media').remove([for (final m in media) m['media_path'] as String]);
+      final media = await sb.from('posts').select().eq('author', myId);
+      if (media.isNotEmpty) await sb.storage.from('media').remove([for (final m in media) ...mediaFiles(m)]);
       final id = myId;
       await sb.rpc<void>('delete_account');
       await forget(id);

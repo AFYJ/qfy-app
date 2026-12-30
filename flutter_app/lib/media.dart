@@ -226,9 +226,17 @@ class PostThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (post['media_type'] != 'video') return IgnorePointer(child: Media(post));
+    final cover = (post['cover_path'] as String?) ?? '';
+    if (post['media_type'] != 'video') {
+      final image = IgnorePointer(child: Media(post));
+      if (((post['extra_media'] as List?) ?? const []).isEmpty) return image;
+      return Stack(fit: StackFit.expand, children: [image, const Positioned(top: 6, left: 6, child: Icon(Icons.collections, color: Colors.white, size: 18, shadows: [Shadow(blurRadius: 6)]))]);
+    }
     return Stack(fit: StackFit.expand, children: [
-      FutureBuilder<Uint8List?>(
+      if (cover.isNotEmpty)
+        IgnorePointer(child: Media({'id': post['id'], 'media_path': cover, 'media_type': 'image'}))
+      else
+        FutureBuilder<Uint8List?>(
         future: videoThumb(post['media_path'] as String),
         builder: (_, s) => s.data == null
             ? const ColoredBox(color: Color(0xFF3A1426))

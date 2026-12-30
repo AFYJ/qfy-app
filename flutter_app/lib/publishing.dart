@@ -1,14 +1,23 @@
 import 'package:flutter/material.dart';
 import 'data.dart';
+import 'drafts.dart';
+import 'studio.dart';
 import 'media.dart';
 
 const audiences = [('everyone', 'الجميع'), ('followers', 'المتابعون'), ('close', 'المقرّبون'), ('me', 'أنا فقط')];
-const defaultPrefs = <String, dynamic>{'audience': 'everyone', 'comments': true, 'share': true, 'repost': true, 'hide_likes': false};
+const defaultPrefs = <String, dynamic>{'audience': 'everyone', 'comments': true, 'share': true, 'repost': true, 'hide_likes': false, 'list_id': null, 'quality': 'standard'};
+const qualities = [('saver', 'توفير البيانات'), ('standard', 'قياسية'), ('high', 'عالية')];
 
 Future<Json> loadPrefs() async {
   try {
     final row = await sb.from('publish_prefs').select('data').eq('user_id', myId).maybeSingle();
-    return {...defaultPrefs, if (row != null) ...(row['data'] as Map).cast<String, dynamic>()};
+    final prefs = <String, dynamic>{...defaultPrefs, if (row != null) ...(row['data'] as Map).cast<String, dynamic>()};
+    if (prefs['audience'] == 'list') {
+      // قائمة حُذفت: لا نوسّع الجمهور من تلقائنا
+      final found = await sb.from('audience_lists').select('id').eq('id', '${prefs['list_id']}').maybeSingle();
+      if (found == null) prefs['audience'] = 'me';
+    }
+    return prefs;
   } catch (_) {
     return {...defaultPrefs};
   }
@@ -17,6 +26,7 @@ Future<Json> loadPrefs() async {
 /// أعمدة المنشور المقابلة للتفضيلات
 Json prefColumns(Json p) => {
       'audience': p['audience'] == 'everyone' ? '' : p['audience'],
+      'list_id': p['audience'] == 'list' ? p['list_id'] : null,
       'comments_off': p['comments'] != true,
       'allow_share': p['share'] == true,
       'allow_repost': p['repost'] == true,
@@ -24,30 +34,60 @@ Json prefColumns(Json p) => {
     };
 
 /// الخيارات نفسها في الإعدادات الافتراضية وشاشة النشر وتعديل المنشور
-class PrefControls extends StatelessWidget {
-  const PrefControls(this.prefs, {super.key, required this.onChanged});
+class PrefControls extends StatefulWidget {
+  const PrefControls(this.prefs, {super.key, required this.onChanged, this.quality = false});
   final Json prefs;
-  final void Function(String key, Object value) onChanged;
+  final void Function(Json patch) onChanged;
+  final bool quality;
+
+  @override
+  State<PrefControls> createState() => _PrefControlsState();
+}
+
+class _PrefControlsState extends State<PrefControls> {
+  List<Json> lists = [];
+
+  @override
+  void initState() {
+    super.initState();
+    sb.from('audience_lists').select().order('created_at', ascending: true).then((r) {
+      if (mounted) setState(() => lists = r);
+    }).catchError((Object _) {});
+  }
 
   Widget toggle(String key, String title, String hint, IconData icon) => SwitchListTile(
         secondary: Icon(icon),
         title: Text(title),
         subtitle: Text(hint),
-        value: prefs[key] == true,
-        onChanged: (v) => onChanged(key, v),
+        value: widget.prefs[key] == true,
+        onChanged: (v) => widget.onChanged({key: v}),
       );
 
   @override
-  Widget build(BuildContext context) => Column(children: [
-        const ListTile(leading: Icon(Icons.visibility_outlined), title: Text('من يرى المنشور'), subtitle: Text('لا يتجاوز خصوصية حسابك')),
-        Wrap(spacing: 6, alignment: WrapAlignment.center, children: [
-          for (final a in audiences) ChoiceChip(label: Text(a.$2), selected: prefs['audience'] == a.$1, onSelected: (_) => onChanged('audience', a.$1)),
+  Widget build(BuildContext context) {
+    final prefs = widget.prefs;
+    return Column(children: [
+      const ListTile(leading: Icon(Icons.visibility_outlined), title: Text('من يرى المنشور'), subtitle: Text('لا يتجاوز خصوصية حسابك')),
+      Wrap(spacing: 6, alignment: WrapAlignment.center, children: [
+        for (final a in audiences) ChoiceChip(label: Text(a.$2), selected: prefs['audience'] == a.$1, onSelected: (_) => widget.onChanged({'audience': a.$1})),
+        for (final l in lists)
+          ChoiceChip(
+              label: Text(l['name'] as String),
+              selected: prefs['audience'] == 'list' && prefs['list_id'] == l['id'],
+              onSelected: (_) => widget.onChanged({'audience': 'list', 'list_id': l['id']})),
+      ]),
+      toggle('comments', 'السماح بالتعليقات', 'يتبع أيضاً إعداد من يعلّق في حسابك', Icons.mode_comment_outlined),
+      toggle('share', 'السماح بالإرسال', 'إرسال المنشور في الرسائل', Icons.send_outlined),
+      toggle('repost', 'السماح بإعادة النشر', 'للمنشورات العامة فقط', Icons.repeat),
+      toggle('hide_likes', 'إخفاء عدد الإعجابات', 'تبقى الأعداد ظاهرة لك', Icons.favorite_border),
+      if (widget.quality) ...[
+        const ListTile(leading: Icon(Icons.high_quality_outlined), title: Text('جودة الصور'), subtitle: Text('الفيديو يُرفع كما صُوّر')),
+        Wrap(spacing: 6, children: [
+          for (final q in qualities) ChoiceChip(label: Text(q.$2), selected: prefs['quality'] == q.$1, onSelected: (_) => widget.onChanged({'quality': q.$1})),
         ]),
-        toggle('comments', 'السماح بالتعليقات', 'يتبع أيضاً إعداد من يعلّق في حسابك', Icons.mode_comment_outlined),
-        toggle('share', 'السماح بالإرسال', 'إرسال المنشور في الرسائل', Icons.send_outlined),
-        toggle('repost', 'السماح بإعادة النشر', 'للمنشورات العامة فقط', Icons.repeat),
-        toggle('hide_likes', 'إخفاء عدد الإعجابات', 'تبقى الأعداد ظاهرة لك', Icons.favorite_border),
-      ]);
+      ],
+    ]);
+  }
 }
 
 /// الإعدادات الافتراضية، محفوظة مع الحساب. لا تغيّر ما نُشر سابقاً
@@ -103,7 +143,19 @@ class _PublishSettingsState extends State<PublishSettings> {
             : ListView(children: [
                 SizedBox(height: 4, child: saving ? const LinearProgressIndicator() : null),
                 const Padding(padding: EdgeInsets.all(16), child: Text('تُطبَّق على منشوراتك ومقاطعك الجديدة، ويمكنك تغييرها لكل منشور.')),
-                PrefControls(prefs!, onChanged: (k, v) => save({...prefs!, k: v})),
+                PrefControls(prefs!, quality: true, onChanged: (patch) => save({...prefs!, ...patch})),
+                const Divider(),
+                for (final page in const [
+                  (Icons.group_outlined, 'قوائم الجمهور', AudienceLists()),
+                  (Icons.forum_outlined, 'التعليقات والإشارات', InteractionSettings()),
+                  (Icons.schedule, 'المنشورات المجدولة', ScheduledPosts()),
+                  (Icons.drafts_outlined, 'المسودات', Drafts()),
+                ])
+                  ListTile(
+                      leading: Icon(page.$1),
+                      title: Text(page.$2),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page.$3))),
                 TextButton(
                   onPressed: () async {
                     final yes = await showDialog<bool>(
@@ -155,7 +207,9 @@ class _ManagePostState extends State<ManagePost> {
     'share': widget.post['allow_share'] != false,
     'repost': widget.post['allow_repost'] != false,
     'hide_likes': widget.post['hide_likes'] == true,
+    'list_id': widget.post['list_id'],
   };
+  late bool ai = widget.post['ai_label'] == true;
   bool busy = false;
 
   @override
@@ -172,6 +226,7 @@ class _ManagePostState extends State<ManagePost> {
       'caption': caption.text.trim(),
       'tags': tagsOf(caption.text),
       'location': location.text.trim(),
+      'ai_label': ai,
       ...extra,
     };
     final ok = await attempt(context, () => sb.from('posts').update(patch).eq('id', widget.post['id'] as String));
@@ -198,7 +253,9 @@ class _ManagePostState extends State<ManagePost> {
             TextField(controller: location, maxLength: 80, decoration: const InputDecoration(labelText: 'الموقع (اختياري)')),
           ]),
         ),
-        PrefControls(prefs, onChanged: (k, v) => setState(() => prefs = {...prefs, k: v})),
+        PrefControls(prefs, onChanged: (patch) => setState(() => prefs = {...prefs, ...patch})),
+        SwitchListTile(secondary: const Icon(Icons.auto_awesome), title: const Text('أُنشئ أو عُدّل بالذكاء الاصطناعي'), value: ai, onChanged: (v) => setState(() => ai = v)),
+        ListTile(leading: const Icon(Icons.bar_chart), title: const Text('الإحصائيات'), onTap: () => showStats(context, widget.post)),
         ListTile(leading: const Icon(Icons.push_pin_outlined), title: Text(pinned ? 'إلغاء التثبيت' : 'تثبيت في الملف الشخصي'), onTap: busy ? null : () => save({'pinned': !pinned})),
         ListTile(leading: const Icon(Icons.archive_outlined), title: const Text('أرشفة'), subtitle: const Text('يختفي عن الجميع ويمكنك استعادته'), onTap: busy ? null : () => save({'archived': true})),
       ]),

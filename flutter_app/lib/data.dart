@@ -89,15 +89,28 @@ List<String> tagsOf(String text) => {
     }.take(30).toList();
 
 Future<void> publish(
-    {required File file, required bool video, required String kind, required String caption, List<Json> overlays = const [], Json frame = const {}, int hours = 24, String audience = '', Json extra = const {}}) async {
+    {required File file, required bool video, required String kind, required String caption, List<Json> overlays = const [], Json frame = const {}, int hours = 24, String audience = '', Json extra = const {}, List<File> extras = const [], File? cover}) async {
   final id = newId();
   final png = file.path.endsWith('.png');
   final ext = video ? 'mp4' : (png ? 'png' : 'jpg');
   final path = '$myId/$id.$ext';
   await sb.storage.from('media').upload(path, file,
       fileOptions: FileOptions(contentType: video ? 'video/mp4' : (png ? 'image/png' : 'image/jpeg'), cacheControl: '31536000'));
+  final uploaded = [path];
+  Future<String> add(File f) async {
+    final name = '$myId/${newId()}.${f.path.endsWith('.png') ? 'png' : 'jpg'}';
+    await sb.storage.from('media').upload(name, f,
+        fileOptions: FileOptions(contentType: f.path.endsWith('.png') ? 'image/png' : 'image/jpeg', cacheControl: '31536000'));
+    uploaded.add(name);
+    return name;
+  }
+
   try {
+    final more = [for (final f in extras) await add(f)];
+    final coverPath = cover == null ? null : await add(cover);
     await sb.from('posts').insert({
+      if (more.isNotEmpty) 'extra_media': more,
+      if (coverPath != null) 'cover_path': coverPath,
       'id': id,
       'author': myId,
       'kind': video && kind == 'post' ? 'reel' : kind,
@@ -112,7 +125,7 @@ Future<void> publish(
       ...extra,
     });
   } catch (_) {
-    await sb.storage.from('media').remove([path]);
+    await sb.storage.from('media').remove(uploaded);
     rethrow;
   }
 }
@@ -187,7 +200,17 @@ bool storyAlive(Json s) {
 const _jpegChannel = MethodChannel('qfy/jpeg');
 
 /// يصغّر حجم الصورة المعدّلة دون فرق ظاهر في الجودة
-Future<File> toJpeg(File png) async {
-  final path = await _jpegChannel.invokeMethod<String>('convert', png.path);
+Future<File> toJpeg(File png, [int quality = 92]) async {
+  final path = await _jpegChannel.invokeMethod<String>('convert', {'path': png.path, 'quality': quality});
   return path == null ? png : File(path);
 }
+
+/// كل ملفات المنشور في التخزين
+List<String> mediaFiles(Json p) => [
+      p['media_path'] as String,
+      for (final m in (p['extra_media'] as List?) ?? const []) m as String,
+      if (((p['cover_path'] as String?) ?? '').isNotEmpty) p['cover_path'] as String,
+    ];
+
+/// مجدول ولم يحن وقته
+bool scheduled(Json p) => p['publish_at'] != null && DateTime.parse(p['publish_at'] as String).isAfter(DateTime.now());

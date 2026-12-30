@@ -44,7 +44,7 @@ class _SearchScreenState extends State<SearchScreen> {
       final u = q.isEmpty || hashtag ? <Json>[] : await sb.from('profiles').select().or('username.ilike.%$q%,name.ilike.%$q%').limit(20);
       if (!mounted || query != text) return;
       setState(() {
-        posts = p;
+        posts = [for (final x in p) if (!scheduled(x)) x];
         people = u;
       });
     });

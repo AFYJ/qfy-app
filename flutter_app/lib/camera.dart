@@ -4,6 +4,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'data.dart';
+import 'drafts.dart';
 
 typedef Shot = ({File file, bool video, String kind});
 
@@ -123,7 +124,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
           final picker = ImagePicker();
           final file = kind == 'reel'
               ? await picker.pickVideo(source: ImageSource.gallery)
-              : await picker.pickMedia(maxWidth: 1440, maxHeight: 1920, imageQuality: 85);
+              : await picker.pickMedia(maxWidth: 2048, maxHeight: 2730, imageQuality: 95);
           if (file == null) return;
           final video = kind == 'reel' || (file.mimeType?.startsWith('video') ?? RegExp(r'\.(mp4|mov|3gp|mkv|webm)$', caseSensitive: false).hasMatch(file.path));
           await finish(file.path, video);
@@ -159,6 +160,19 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
             const Spacer(),
             if (recording) Text('● 0:${'$seconds'.padLeft(2, '0')}', textDirection: TextDirection.ltr, style: const TextStyle(color: Color(0xFFFF2D55), fontWeight: FontWeight.w800)),
             const Spacer(),
+            if (widget.kind != null)
+              IconButton(
+                  tooltip: 'المسودات',
+                  color: Colors.white,
+                  icon: const Icon(Icons.drafts_outlined),
+                  onPressed: recording
+                      ? null
+                      : () async {
+                          await stopCamera();
+                          if (!context.mounted) return;
+                          await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const Drafts()));
+                          if (mounted && camera == null) await start();
+                        }),
             IconButton(onPressed: ready ? light : null, color: Colors.white, icon: Icon(torch ? Icons.flash_on : Icons.flash_off)),
           ]),
           Expanded(

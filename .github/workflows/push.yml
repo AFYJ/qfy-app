@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['supabase/functions/**', 'update-5.sql', 'update-6.sql', 'update-7.sql', '.github/workflows/push.yml']
+    paths: ['supabase/functions/**', 'update-6.sql', 'update-8.sql', '.github/workflows/push.yml']
 jobs:
   setup:
     runs-on: ubuntu-latest
@@ -25,9 +25,8 @@ jobs:
             [ "${code:0:1}" = 2 ] || { echo "::error::database $code $(head -c 300 out.json)"; exit 1; }
           }
           sql 'create extension if not exists pg_net'
-          sql "$(cat update-5.sql)"
           sql "$(cat update-6.sql)"
-          sql "$(cat update-7.sql)"
+          sql "$(cat update-8.sql)"
           sql "select value from public.private_config where key = 'push_secret'"
           secret=$(jq -r '.[0].value' out.json); rm out.json
           echo "::add-mask::$secret"

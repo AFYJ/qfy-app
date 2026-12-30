@@ -131,13 +131,14 @@ class MainActivity : FlutterActivity() {
             result.success(null)
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qfy/jpeg").setMethodCallHandler { call, result ->
-            val path = call.arguments as String
+            val path = call.argument<String>("path")!!
+            val quality = call.argument<Int>("quality") ?: 92
             pool.execute {
                 var out: String? = null
                 try {
                     val bitmap = BitmapFactory.decodeFile(path)
                     val file = File.createTempFile("photo", ".jpg", cacheDir)
-                    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }
                     bitmap.recycle()
                     out = file.path
                 } catch (e: Exception) {

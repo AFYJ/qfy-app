@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:visibility_detector/visibility_detector.dart';
+import 'comments.dart';
 import 'data.dart';
 import 'publishing.dart';
 import 'marks.dart';
@@ -102,7 +105,7 @@ Future<void> postAction(BuildContext context, Json p, String action, VoidCallbac
   final ok = await attempt(context, () async {
     if (action == 'delete') {
       await sb.from('posts').delete().eq('id', p['id'] as String);
-      await sb.storage.from('media').remove([p['media_path'] as String]);
+      await sb.storage.from('media').remove(mediaFiles(p));
     } else {
       await sb.from('reports').insert({'reporter': myId, 'post_id': p['id'], 'reason': 'spam'});
     }
@@ -172,18 +175,20 @@ class _PostCardState extends State<PostCard> with Likes<PostCard> {
         onDoubleTap: () {
           if (!liked) like();
         },
-        child: AspectRatio(
+        child: ViewCounter(p, child: AspectRatio(
           aspectRatio: ratio,
           child: Stack(fit: StackFit.expand, children: [
-            Media(p, key: ValueKey(p['id']), onRatio: (r) {
+            if (((p['extra_media'] as List?) ?? const []).isNotEmpty) Album(p) else Media(p, key: ValueKey(p['id']), onRatio: (r) {
               final next = (frameRatio(p) ?? r).clamp(.8, 1.91).toDouble();
               _ratios[p['media_path'] as String] = next;
               if (mounted && (next - ratio).abs() > .01) setState(() => ratio = next);
             }),
             if (video) const Positioned(left: 8, bottom: 14, child: MuteButton()),
           ]),
-        ),
+        )),
       ),
+      if (p['ai_label'] == true) const Padding(padding: EdgeInsets.fromLTRB(16, 6, 16, 0), child: Text('محتوى أُنشئ أو عُدّل بالذكاء الاصطناعي', style: TextStyle(fontSize: 12, color: Colors.grey))),
+      if (scheduled(p)) Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 0), child: Text('مجدول، لا يراه غيرك بعد', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.primary))),
       Row(children: [
         IconButton(onPressed: like, icon: Icon(liked ? Icons.favorite : Icons.favorite_border, color: liked ? const Color(0xFFFF2D55) : null)),
         if (!hideLikes) Text('$likes'),
@@ -218,57 +223,81 @@ class MuteButton extends StatelessWidget {
       );
 }
 
-class Comments extends StatefulWidget {
-  const Comments(this.post, {super.key});
+
+/// عدة صور يقلّبها المشاهد دون تمديد
+class Album extends StatefulWidget {
+  const Album(this.post, {super.key});
   final Json post;
 
   @override
-  State<Comments> createState() => _CommentsState();
+  State<Album> createState() => _AlbumState();
 }
 
-class _CommentsState extends State<Comments> {
-  final body = TextEditingController();
-  late Future<List<Json>> list = load();
+class _AlbumState extends State<Album> {
+  int page = 0;
 
-  Future<List<Json>> load() => sb.from('comments').select('*, profile:profiles!comments_author_fkey(*)').eq('post_id', widget.post['id']).order('created_at', ascending: true);
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.post;
+    final items = <Json>[
+      p,
+      for (final m in p['extra_media'] as List) {...p, 'media_path': m, 'media_type': 'image', 'frame': {'fit': 'contain'}, 'overlays': const []},
+    ];
+    return Stack(children: [
+      PageView(
+        onPageChanged: (i) => setState(() => page = i),
+        children: [for (final item in items) Media(item, key: ValueKey(item['media_path']))],
+      ),
+      Positioned(
+        bottom: 8,
+        left: 0,
+        right: 0,
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          for (var i = 0; i < items.length; i++)
+            Container(width: 7, height: 7, margin: const EdgeInsets.symmetric(horizontal: 2), decoration: BoxDecoration(shape: BoxShape.circle, color: i == page ? const Color(0xFFF50263) : Colors.white70)),
+        ]),
+      ),
+    ]);
+  }
+}
 
-  Future<void> send() async {
-    final text = body.text.trim();
-    if (text.isEmpty) return;
-    final ok = await attempt(context, () => sb.from('comments').insert({'post_id': widget.post['id'], 'author': myId, 'body': text}));
-    if (ok && mounted) {
-      body.clear();
-      setState(() => list = load());
-    }
+/// تُحتسب المشاهدة مرة لكل حساب بعد ثانيتين من ظهور الفيديو
+class ViewCounter extends StatefulWidget {
+  const ViewCounter(this.post, {super.key, required this.child});
+  final Json post;
+  final Widget child;
+
+  @override
+  State<ViewCounter> createState() => _ViewCounterState();
+}
+
+class _ViewCounterState extends State<ViewCounter> {
+  static final _done = <String>{};
+  Timer? wait;
+
+  @override
+  void dispose() {
+    wait?.cancel();
+    super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: SizedBox(
-          height: MediaQuery.of(context).size.height * .6,
-          child: Column(children: [
-            Expanded(
-              child: FutureBuilder<List<Json>>(
-                future: list,
-                builder: (context, s) {
-                  if (!s.hasData) return const Center(child: CircularProgressIndicator());
-                  if (s.data!.isEmpty) return const Center(child: Text('كن أول من يعلّق'));
-                  return ListView(children: [
-                    for (final c in s.data!)
-                      ListTile(leading: Avatar(c['profile'] as Json, size: 34), title: Text((c['profile'] as Json)['username'] as String), subtitle: Text(c['body'] as String)),
-                  ]);
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Row(children: [
-                Expanded(child: TextField(controller: body, maxLength: 500, decoration: const InputDecoration(hintText: 'أضف تعليقاً', counterText: ''))),
-                IconButton(onPressed: send, icon: const Icon(Icons.send)),
-              ]),
-            ),
-          ]),
-        ),
-      );
+  Widget build(BuildContext context) {
+    final p = widget.post;
+    if (p['media_type'] != 'video' || p['author'] == myId) return widget.child;
+    final id = p['id'] as String;
+    return VisibilityDetector(
+      key: ValueKey('view-$id-$hashCode'),
+      onVisibilityChanged: (info) {
+        wait?.cancel();
+        if (info.visibleFraction < .6 || _done.contains('$myId$id')) return;
+        wait = Timer(const Duration(seconds: 2), () {
+          if (!mounted) return;
+          _done.add('$myId$id');
+          sb.from('views').upsert({'post_id': id, 'user_id': myId}, onConflict: 'post_id,user_id', ignoreDuplicates: true).then((_) {}).catchError((Object _) {});
+        });
+      },
+      child: widget.child,
+    );
+  }
 }
