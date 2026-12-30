@@ -35,6 +35,38 @@ Future<VideoPlayerController> videoFor(String url, String path) async {
   return VideoPlayerController.networkUrl(Uri.parse(url));
 }
 
+/// آخر المشغّلات تبقى جاهزة، فيعود المقطع من حيث توقف دون إعادة تحميل
+final _ready = <String, VideoPlayerController>{};
+const _keep = 3;
+
+VideoPlayerController? _take(String path) {
+  final c = _ready.remove(path);
+  if (c == null || !c.value.hasError) return c;
+  c.dispose();
+  return null;
+}
+
+void _park(String path, VideoPlayerController c) {
+  if (c.value.hasError) {
+    c.dispose();
+    return;
+  }
+  c.pause();
+  _ready.remove(path)?.dispose();
+  _ready[path] = c;
+  while (_ready.length > _keep) {
+    _ready.remove(_ready.keys.first)?.dispose();
+  }
+}
+
+/// عند تبديل الحساب أو الخروج
+void dropVideos() {
+  for (final c in _ready.values) {
+    c.dispose();
+  }
+  _ready.clear();
+}
+
 /// صورة أو فيديو. يعمل الفيديو وهو ظاهر فقط ويتوقف عند مغادرته
 class Media extends StatefulWidget {
   const Media(this.post, {super.key, this.fit = BoxFit.cover, this.bucket = 'media', this.onRatio, this.onDuration, this.hold = false});
@@ -58,6 +90,7 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
   bool failed = false, visible = false, paused = false, starting = false, foreground = true, current = true, tab = true;
 
   bool get isVideo => widget.post['media_type'] == 'video';
+  bool keeps(Media w) => w.bucket == 'media' && w.onDuration == null;
   bool get shouldPlay => visible && !paused && !widget.hold && foreground && current && tab;
 
   @override
@@ -65,7 +98,38 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     muted.addListener(applyVolume);
+    reuse();
     load();
+  }
+
+  void reuse() {
+    if (!isVideo || !keeps(widget)) return;
+    final path = widget.post['media_path'] as String;
+    final c = _take(path);
+    if (c == null) return;
+    video = c;
+    url = cachedUrl(path);
+    c.addListener(tick);
+    applyVolume();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && video == c) widget.onRatio?.call(c.value.aspectRatio);
+    });
+  }
+
+  void tick() {
+    if (mounted) setState(() {});
+  }
+
+  void release(Media from) {
+    final c = video;
+    if (c == null) return;
+    video = null;
+    c.removeListener(tick);
+    if (keeps(from) && c.value.isInitialized) {
+      _park(from.post['media_path'] as String, c);
+    } else {
+      c.dispose();
+    }
   }
 
   @override
@@ -82,9 +146,9 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
     if (old.post['media_path'] != widget.post['media_path']) {
       if (listener != null) stream?.removeListener(listener!);
       listener = null;
-      video?.dispose();
-      video = null;
+      release(old);
       url = null;
+      reuse();
       load();
     } else if (old.hold != widget.hold) {
       sync();
@@ -135,15 +199,13 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
       final next = made = await videoFor(url!, widget.post['media_path'] as String);
       await next.initialize();
       if (!mounted) {
-        await next.dispose();
+        keeps(widget) ? _park(widget.post['media_path'] as String, next) : await next.dispose();
         return;
       }
       video = next;
       await next.setLooping(true);
       await next.setVolume(muted.value ? 0 : 1);
-      next.addListener(() {
-        if (mounted) setState(() {});
-      });
+      next.addListener(tick);
       widget.onRatio?.call(next.value.aspectRatio);
       widget.onDuration?.call(next.value.duration);
       if (shouldPlay) await next.play();
@@ -162,7 +224,7 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     muted.removeListener(applyVolume);
     if (listener != null) stream?.removeListener(listener!);
-    video?.dispose();
+    release(widget);
     super.dispose();
   }
 

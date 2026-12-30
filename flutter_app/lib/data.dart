@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'media.dart';
 
 SupabaseClient get sb => Supabase.instance.client;
 String get myId => sb.auth.currentUser!.id;
@@ -13,6 +14,12 @@ typedef Json = Map<String, dynamic>;
 const postColumns = '*, profile:profiles!posts_author_fkey(*)';
 
 final _links = <String, ({String url, DateTime until})>{};
+
+/// الرابط المحفوظ إن كان صالحاً
+String? cachedUrl(String path, [String bucket = 'media']) {
+  final hit = _links['$bucket/$path'];
+  return hit != null && hit.until.isAfter(DateTime.now()) ? hit.url : null;
+}
 
 Future<String> mediaUrl(String path, [String bucket = 'media']) async {
   final key = '$bucket/$path';
@@ -180,6 +187,7 @@ void clearCaches() {
   chatCache.clear();
   _links.clear();
   _thumbs.clear();
+  dropVideos();
 }
 
 /// هل نُفّذ ملف update-3 على الخادم
