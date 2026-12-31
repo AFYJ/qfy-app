@@ -67,9 +67,32 @@ void dropVideos() {
   _ready.clear();
 }
 
+final _warming = <String, Future<void>>{};
+
+/// يجهّز المقطع التالي قبل الوصول إليه
+void preloadVideo(Json post) {
+  if (post['media_type'] != 'video') return;
+  final path = post['media_path'] as String;
+  if (_ready.containsKey(path) || _warming.containsKey(path)) return;
+  _warming[path] = () async {
+    VideoPlayerController? c;
+    try {
+      c = await videoFor(await mediaUrl(path, 'media'), path);
+      await c.initialize();
+      await c.setLooping(true);
+      _park(path, c);
+    } catch (_) {
+      await c?.dispose();
+    } finally {
+      _warming.remove(path);
+    }
+  }();
+}
+
 /// صورة أو فيديو. يعمل الفيديو وهو ظاهر فقط ويتوقف عند مغادرته
 class Media extends StatefulWidget {
-  const Media(this.post, {super.key, this.fit = BoxFit.cover, this.bucket = 'media', this.onRatio, this.onDuration, this.onReady, this.hold = false});
+  const Media(this.post, {super.key, this.fit = BoxFit.cover, this.bucket = 'media', this.onRatio, this.onDuration, this.onReady, this.hold = false, this.tapToPause = false});
+  final bool tapToPause;
   final VoidCallback? onReady;
   final bool hold;
   final Json post;
@@ -89,6 +112,10 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
   ImageStreamListener? listener;
   String? url;
   bool failed = false, visible = false, paused = false, starting = false, foreground = true, current = true, tab = true;
+  double get volume {
+    final f = widget.post['frame'];
+    return muted.value || (f is Map && f['v'] == 0) ? 0 : 1;
+  }
 
   bool get isVideo => widget.post['media_type'] == 'video';
   bool keeps(Media w) => w.bucket == 'media' && w.onDuration == null;
@@ -201,15 +228,18 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
     starting = true;
     VideoPlayerController? made;
     try {
-      final next = made = await videoFor(url!, widget.post['media_path'] as String);
-      await next.initialize();
+      final path = widget.post['media_path'] as String;
+      await _warming[path];
+      final warmed = keeps(widget) ? _take(path) : null;
+      final next = made = warmed ?? await videoFor(url!, path);
+      if (warmed == null) await next.initialize();
       if (!mounted) {
         keeps(widget) ? _park(widget.post['media_path'] as String, next) : await next.dispose();
         return;
       }
       video = next;
       await next.setLooping(true);
-      await next.setVolume(muted.value ? 0 : 1);
+      await next.setVolume(volume);
       next.addListener(tick);
       widget.onRatio?.call(next.value.aspectRatio);
       widget.onDuration?.call(next.value.duration);
@@ -222,7 +252,7 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
     }
   }
 
-  void applyVolume() => video?.setVolume(muted.value ? 0 : 1);
+  void applyVolume() => video?.setVolume(volume);
 
   @override
   void dispose() {
@@ -260,11 +290,19 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
       onVisibilityChanged: (v) {
         if (!mounted) return;
         visible = v.visibleFraction > .6;
+        if (v.visibleFraction == 0 && widget.tapToPause) paused = false;
         sync();
       },
-      // لمسة تكتم الصوت أو تعيده، والضغط المطوّل يوقف مؤقتاً
+      // في المقاطع اللمسة توقف وتشغّل، وفي غيرها تكتم الصوت
       child: GestureDetector(
-        onTap: () => muted.value = !muted.value,
+        onTap: () {
+          if (!widget.tapToPause) {
+            muted.value = !muted.value;
+            return;
+          }
+          setState(() => paused = !paused);
+          sync();
+        },
         onLongPressStart: (_) {
           paused = true;
           sync();
@@ -279,6 +317,7 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
             if (ready) Framed(widget.post['frame'], fit: widget.fit, size: c.value.size, child: VideoPlayer(c)),
             if (ready) Overlays(widget.post['overlays']),
             if (!ready) const Center(child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+            if (widget.tapToPause && paused) const Center(child: IgnorePointer(child: Icon(Icons.play_arrow_rounded, color: Colors.white70, size: 84))),
             if (ready)
               Positioned(left: 0, right: 0, bottom: 0, child: VideoProgressIndicator(c, allowScrubbing: true, padding: const EdgeInsets.only(top: 12))),
           ]),
@@ -331,14 +370,36 @@ class Framed extends StatelessWidget {
     final f = frame is Map ? frame as Map : const {};
     final align = Alignment((-_num(f['x'], 0) / 100).clamp(-1.0, 1.0), (-_num(f['y'], 0) / 100).clamp(-1.0, 1.0));
     final chosen = f['fit'] == 'contain' ? BoxFit.contain : (f['fit'] == 'cover' ? BoxFit.cover : fit);
-    return ClipRect(
-      child: Transform.scale(
-        scale: _num(f['z'], 1).clamp(1.0, 3.0),
-        alignment: align,
-        child: FittedBox(fit: chosen, alignment: align, clipBehavior: Clip.hardEdge, child: SizedBox(width: size.width, height: size.height, child: child)),
+    return toned(
+      f,
+      ClipRect(
+        child: Transform.scale(
+          scale: _num(f['z'], 1).clamp(1.0, 3.0),
+          alignment: align,
+          child: FittedBox(fit: chosen, alignment: align, clipBehavior: Clip.hardEdge, child: SizedBox(width: size.width, height: size.height, child: child)),
+        ),
       ),
     );
   }
+}
+
+const filterNames = [('', 'أصلي'), ('vivid', 'زاهي'), ('warm', 'دافئ'), ('cool', 'بارد'), ('mono', 'أبيض وأسود')];
+
+/// الفلتر (f) والسطوع (b من -60 إلى 60)
+Widget toned(Map<dynamic, dynamic> frame, Widget child) {
+  final name = frame['f'], b = _num(frame['b'], 0).clamp(-60.0, 60.0);
+  if ((name == null || name == '') && b == 0) return child;
+  final m = switch (name) {
+    'vivid' => <double>[1.3, -.22, -.03, 0, 0, -.08, 1.15, -.03, 0, 0, -.08, -.22, 1.34, 0, 0],
+    'warm' => <double>[1.12, 0, 0, 0, 8, 0, 1.02, 0, 0, 2, 0, 0, .86, 0, 0],
+    'cool' => <double>[.9, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 1.14, 0, 8],
+    'mono' => <double>[.2126, .7152, .0722, 0, 0, .2126, .7152, .0722, 0, 0, .2126, .7152, .0722, 0, 0],
+    _ => <double>[1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0],
+  };
+  for (final i in const [4, 9, 14]) {
+    m[i] += b;
+  }
+  return ColorFiltered(colorFilter: ColorFilter.matrix([...m, 0, 0, 0, 1, 0]), child: child);
 }
 
 Color colorOf(Object? hex) {

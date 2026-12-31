@@ -329,34 +329,65 @@ class Reels extends StatefulWidget {
 }
 
 class _ReelsState extends State<Reels> {
-  late Future<List<Json>> list = load();
+  static const batch = 15;
+  List<Json> list = [];
+  bool loading = false, loaded = false, end = false;
+  Object? error;
+  String? before;
 
-  Future<List<Json>> load() async {
-    final rows = await sb.from('posts').select(postColumns).eq('kind', 'reel').eq('archived', false).order('created_at', ascending: false).limit(30);
-    await loadHidden();
-    return [for (final p in rows) if (!scheduled(p) && !unwanted(p)) p];
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load({bool reset = false}) async {
+    if (loading || (end && !reset)) return;
+    loading = true;
+    try {
+      var q = sb.from('posts').select(postColumns).eq('kind', 'reel').eq('archived', false);
+      if (!reset && before != null) q = q.lt('created_at', before!);
+      final rows = await q.order('created_at', ascending: false).limit(batch);
+      await loadHidden();
+      if (!mounted) return;
+      final fresh = [for (final p in rows) if (!scheduled(p) && !unwanted(p)) p];
+      final first = reset || !loaded;
+      setState(() {
+        list = reset ? fresh : [...list, ...fresh];
+        if (rows.isNotEmpty) before = rows.last['created_at'] as String;
+        end = rows.length < batch;
+        loaded = true;
+        error = null;
+      });
+      if (first && list.length > 1) preloadVideo(list[1]);
+    } catch (e) {
+      if (mounted) setState(() => error = e);
+    } finally {
+      loading = false;
+    }
+  }
+
+  void onPage(int i) {
+    if (i + 1 < list.length) preloadVideo(list[i + 1]);
+    if (i >= list.length - 4) load();
+  }
+
+  Widget body() {
+    if (!loaded && error != null) return Waiting(failed: true, retry: load);
+    if (!loaded) return const Center(child: CircularProgressIndicator());
+    if (list.isEmpty) return const Empty(Icons.smart_display_outlined, 'لا توجد مقاطع بعد', hint: 'أول فيديو تنشره يظهر هنا', color: Colors.white);
+    return PageView.builder(
+      scrollDirection: Axis.vertical,
+      onPageChanged: onPage,
+      itemCount: list.length,
+      itemBuilder: (_, i) => ReelPage(list[i], key: ValueKey(list[i]['id']), onChanged: () => load(reset: true)),
+    );
   }
 
   @override
   Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.light,
-        child: ColoredBox(
-          color: Colors.black,
-          child: SafeArea(
-            bottom: false,
-            child: FutureBuilder<List<Json>>(
-              future: list,
-              builder: (context, s) {
-                if (s.hasError) return Center(child: Text(errorText(s.error!), style: const TextStyle(color: Colors.white)));
-                if (!s.hasData) return const Center(child: CircularProgressIndicator());
-                if (s.data!.isEmpty) return const Empty(Icons.smart_display_outlined, 'لا توجد مقاطع بعد', hint: 'أول فيديو تنشره يظهر هنا', color: Colors.white);
-                return PageView(scrollDirection: Axis.vertical, children: [
-                  for (final p in s.data!) ReelPage(p, key: ValueKey(p['id']), onChanged: () => setState(() => list = load())),
-                ]);
-              },
-            ),
-          ),
-        ),
+        child: ColoredBox(color: Colors.black, child: SafeArea(bottom: false, child: body())),
       );
 }
 
@@ -410,7 +441,7 @@ class _ReelPageState extends State<ReelPage> with Likes<ReelPage> {
         onDoubleTap: () {
           if (!liked) like();
         },
-        child: ViewCounter(post, child: Media(post, fit: wide ? BoxFit.contain : BoxFit.cover, onRatio: (r) {
+        child: ViewCounter(post, child: Media(post, tapToPause: true, fit: wide ? BoxFit.contain : BoxFit.cover, onRatio: (r) {
           if (mounted && wide != (r > .8)) setState(() => wide = r > .8);
         })),
       ),
@@ -450,7 +481,7 @@ class _ReelPageState extends State<ReelPage> with Likes<ReelPage> {
           ]),
           if (((post['location'] as String?) ?? '').isNotEmpty) Text('📍 ${post['location']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12)),
           if (post['ai_label'] == true) const Text('أُنشئ بالذكاء الاصطناعي', style: TextStyle(color: Colors.white70, fontSize: 12)),
-          if (caption.isNotEmpty) Text(caption, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)])),
+          if (caption.isNotEmpty) RichCaption(caption, style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)])),
         ]),
       ),
     ]);

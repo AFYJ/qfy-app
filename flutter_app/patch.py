@@ -76,7 +76,12 @@ import android.os.Build
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import android.media.MediaMuxer
+import java.nio.ByteBuffer
 import android.media.MediaRecorder
 import java.io.File
 import io.flutter.embedding.android.FlutterActivity
@@ -100,6 +105,54 @@ class MainActivity : FlutterActivity() {
             null
         } finally {
             current.release()
+        }
+    }
+
+    private fun trim(input: String, start: Long, end: Long): String {
+        val out = File.createTempFile("cut", ".mp4", cacheDir)
+        val extractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+        try {
+            extractor.setDataSource(input)
+            val writer = MediaMuxer(out.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = writer
+            val tracks = HashMap<Int, Int>()
+            var size = 4 * 1024 * 1024
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("video/") || mime.startsWith("audio/")) {
+                    extractor.selectTrack(i)
+                    tracks[i] = writer.addTrack(format)
+                    if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) size = maxOf(size, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
+                }
+            }
+            val meta = MediaMetadataRetriever()
+            meta.setDataSource(input)
+            meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull()?.let { writer.setOrientationHint(it) }
+            meta.release()
+            extractor.seekTo(start * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            val base = extractor.sampleTime
+            writer.start()
+            val buffer = ByteBuffer.allocate(size)
+            val info = MediaCodec.BufferInfo()
+            while (true) {
+                val read = extractor.readSampleData(buffer, 0)
+                val time = extractor.sampleTime
+                if (read < 0 || time > end * 1000) break
+                val track = tracks[extractor.sampleTrackIndex]
+                if (track != null && time >= base) {
+                    val key = if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                    info.set(0, read, time - base, key)
+                    writer.writeSampleData(track, buffer, info)
+                }
+                extractor.advance()
+            }
+            writer.stop()
+            return out.path
+        } finally {
+            muxer?.release()
+            extractor.release()
         }
     }
 
@@ -172,6 +225,19 @@ class MainActivity : FlutterActivity() {
                 } catch (e: Exception) {
                     result.success(false)
                 }
+            }
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qfy/video").setMethodCallHandler { call, result ->
+            val path = call.argument<String>("path")!!
+            val start = call.argument<Number>("start")!!.toLong()
+            val end = call.argument<Number>("end")!!.toLong()
+            pool.execute {
+                var out: String? = null
+                try {
+                    out = trim(path, start, end)
+                } catch (e: Exception) {
+                }
+                runOnUiThread { result.success(out) }
             }
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qfy/thumb").setMethodCallHandler { call, result ->

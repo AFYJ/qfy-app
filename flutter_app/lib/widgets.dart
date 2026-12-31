@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -7,6 +8,8 @@ import 'settings.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'comments.dart';
 import 'data.dart';
+import 'people.dart';
+import 'search.dart';
 import 'ui.dart';
 import 'publishing.dart';
 import 'marks.dart';
@@ -263,7 +266,7 @@ class _PostCardState extends State<PostCard> with Likes<PostCard> {
         MarkButton.save(p),
       ]),
       if ((p['caption'] as String).isNotEmpty)
-        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 4), child: Text('${author['username']}  ${p['caption']}')),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 4), child: RichCaption(p['caption'] as String, lead: author['username'] as String, lines: 3)),
       Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text(timeAgo(p['created_at'] as String), style: const TextStyle(fontSize: 11, color: Colors.grey))),
       const SizedBox(height: 12),
     ]);
@@ -429,3 +432,62 @@ void openPhoto(BuildContext context, Json post) => Navigator.of(context).push(Ma
         body: SafeArea(child: InteractiveViewer(maxScale: 4, child: SizedBox.expand(child: Media(post, fit: BoxFit.contain)))),
       ),
     ));
+
+/// وصف فيه وسوم وإشارات تُضغط، ويُطوى إن طال
+class RichCaption extends StatefulWidget {
+  const RichCaption(this.text, {super.key, this.lead, this.lines = 2, this.style});
+  final String text;
+  final String? lead;
+  final int lines;
+  final TextStyle? style;
+
+  @override
+  State<RichCaption> createState() => _RichCaptionState();
+}
+
+class _RichCaptionState extends State<RichCaption> {
+  final taps = <TapGestureRecognizer>[];
+  bool open = false;
+
+  void clear() {
+    for (final t in taps) {
+      t.dispose();
+    }
+    taps.clear();
+  }
+
+  @override
+  void dispose() {
+    clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    clear();
+    final parts = <InlineSpan>[];
+    final text = widget.text;
+    var last = 0;
+    for (final m in RegExp(r'#[\p{L}\p{M}\p{N}_]+|@[a-z0-9_.]*[a-z0-9_]', unicode: true).allMatches(text)) {
+      final word = m[0]!;
+      parts.add(TextSpan(text: text.substring(last, m.start)));
+      final tap = TapGestureRecognizer()
+        ..onTap = () => word.startsWith('#')
+            ? Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SearchScreen(initial: word)))
+            : openByUsername(context, word.substring(1));
+      taps.add(tap);
+      parts.add(TextSpan(text: word, recognizer: tap, style: const TextStyle(color: Color(0xFFF50263), fontWeight: FontWeight.w600)));
+      last = m.end;
+    }
+    parts.add(TextSpan(text: text.substring(last)));
+    return GestureDetector(
+      onTap: () => setState(() => open = !open),
+      child: Text.rich(
+        TextSpan(children: [if (widget.lead != null) TextSpan(text: '${widget.lead}  ', style: const TextStyle(fontWeight: FontWeight.w700)), ...parts]),
+        maxLines: open ? 14 : widget.lines,
+        overflow: TextOverflow.ellipsis,
+        style: widget.style,
+      ),
+    );
+  }
+}

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'data.dart';
@@ -32,6 +33,10 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
   double zoom = 1, x = 0, y = 0, baseZoom = 1;
   bool fill = true, busy = false;
   int hours = 24;
+  String filter = '';
+  double bright = 0;
+  bool sound = true;
+  RangeValues? cut;
   String audience = '';
   int? selected;
   Json? prefs;
@@ -49,7 +54,27 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
   int get jpeg => quality == 'saver' ? 80 : (quality == 'high' ? 95 : 90);
 
   double get ratio => chosen ?? (original ?? 4 / 5).clamp(widget.kind == 'post' ? .8 : .5, 1.91);
-  Json get frame => {'r': ratio, 'fit': fill ? 'cover' : 'contain', 'x': x, 'y': y, 'z': zoom};
+  Json get frame => {'r': ratio, 'fit': fill ? 'cover' : 'contain', 'x': x, 'y': y, 'z': zoom, if (filter.isNotEmpty) 'f': filter, if (bright != 0) 'b': bright.round(), if (!sound) 'v': 0};
+
+  int get length => player?.value.duration.inMilliseconds ?? 0;
+  bool get trimmed => cut != null && (cut!.start > 100 || cut!.end < length - 100);
+
+  /// المعاينة تدور داخل الجزء المختار
+  void keepInside() {
+    final c = player, r = cut;
+    if (c == null || r == null || !c.value.isPlaying) return;
+    final at = c.value.position.inMilliseconds;
+    if (at > r.end || at < r.start - 400) c.seekTo(Duration(milliseconds: r.start.round()));
+  }
+
+  Future<File> cutFile() async {
+    if (!trimmed) return widget.file;
+    final out = await const MethodChannel('qfy/video').invokeMethod<String>('trim', {'path': widget.file.path, 'start': cut!.start.round(), 'end': cut!.end.round()});
+    if (out == null) throw 'تعذر قص هذا الفيديو';
+    return File(out);
+  }
+
+  static String clock(double ms) => '${ms ~/ 60000}:${'${(ms ~/ 1000) % 60}'.padLeft(2, '0')}';
 
   @override
   void initState() {
@@ -73,9 +98,18 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
     await attempt(context, () async {
       await c.initialize();
       await c.setLooping(true);
+      await c.setVolume(sound ? 1 : 0);
       await c.play();
     });
-    if (mounted) setState(() => original = c.value.aspectRatio);
+    c.addListener(keepInside);
+    if (mounted) {
+      setState(() {
+        original = c.value.aspectRatio;
+        final end = length.toDouble();
+        final old = cut;
+        cut = old != null && old.end <= end ? old : RangeValues(0, end);
+      });
+    }
   }
 
   Future<void> loadImage() async {
@@ -111,6 +145,11 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
     hours = d['hours'] as int;
     audience = d['audience'] as String;
     ai = d['ai'] == true;
+    filter = (d['filter'] as String?) ?? '';
+    bright = ((d['bright'] as num?) ?? 0).toDouble();
+    sound = d['sound'] != false;
+    final t = d['trim'] as List?;
+    if (t != null) cut = RangeValues((t[0] as num).toDouble(), (t[1] as num).toDouble());
     extras.addAll([for (final p in d['extras'] as List) File(p as String)]);
     if (d['cover'] != null) cover = File(d['cover'] as String);
     final at = d['publishAt'] == null ? null : DateTime.parse(d['publishAt'] as String);
@@ -136,6 +175,10 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
         'hours': hours,
         'audience': audience,
         'ai': ai,
+        'filter': filter,
+        'bright': bright,
+        'sound': sound,
+        'trim': cut == null ? null : [cut!.start, cut!.end],
         'prefs': prefs,
         'publishAt': publishAt?.toIso8601String(),
       };
@@ -230,8 +273,21 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
 
   Future<void> send() async {
     setState(() => busy = true);
+    File? source;
+    if (!await attempt(context, () async => source = widget.video ? await cutFile() : await render())) {
+      if (mounted) setState(() => busy = false);
+      return;
+    }
+    final file = source!;
+    if (await file.length() > 50 * 1024 * 1024) {
+      if (mounted) {
+        toast(context, 'الفيديو أكبر من 50 ميغابايت، قص جزءاً أقصر');
+        setState(() => busy = false);
+      }
+      return;
+    }
+    if (!mounted) return;
     final ok = await attempt(context, () async {
-      final file = widget.video ? widget.file : await render();
       await publish(
         file: file,
         video: widget.video,
@@ -291,11 +347,14 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
                   ? (c != null && c.value.isInitialized
                       ? Framed(frame, fit: BoxFit.cover, size: c.value.size, child: VideoPlayer(c))
                       : const Center(child: CircularProgressIndicator()))
-                  : ClipRect(
-                      child: Transform.scale(
-                        scale: zoom,
-                        alignment: align,
-                        child: Image.file(widget.file, fit: fill ? BoxFit.cover : BoxFit.contain, alignment: align, width: double.infinity, height: double.infinity),
+                  : toned(
+                      {'f': filter, 'b': bright},
+                      ClipRect(
+                        child: Transform.scale(
+                          scale: zoom,
+                          alignment: align,
+                          child: Image.file(widget.file, fit: fill ? BoxFit.cover : BoxFit.contain, alignment: align, width: double.infinity, height: double.infinity),
+                        ),
                       ),
                     ),
             ),
@@ -370,6 +429,37 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
               for (final r in [(null, 'تلقائي'), (1.0, '1:1'), (4 / 5, '4:5'), (9 / 16, '9:16'), (16 / 9, '16:9')])
                 ChoiceChip(label: Text(r.$2), selected: chosen == r.$1, onSelected: (_) => setState(() => chosen = r.$1)),
             ]),
+          Wrap(alignment: WrapAlignment.center, spacing: 6, children: [
+            for (final n in filterNames) ChoiceChip(label: Text(n.$2), selected: filter == n.$1, onSelected: (_) => setState(() => filter = n.$1)),
+          ]),
+          Row(children: [
+            const Icon(Icons.brightness_6_outlined),
+            Expanded(child: Slider(min: -60, max: 60, value: bright, onChanged: (v) => setState(() => bright = v))),
+          ]),
+          if (widget.video) ...[
+            if (cut != null && length > 1000) ...[
+              Text('قص الفيديو: من ${clock(cut!.start)} إلى ${clock(cut!.end)}', textAlign: TextAlign.center),
+              RangeSlider(
+                max: length.toDouble(),
+                values: cut!,
+                onChanged: (v) {
+                  if (v.end - v.start < 1000) return;
+                  final moved = v.start != cut!.start ? v.start : v.end - 1500;
+                  setState(() => cut = v);
+                  player?.seekTo(Duration(milliseconds: moved.clamp(v.start, v.end).round()));
+                },
+              ),
+            ],
+            SwitchListTile(
+              secondary: const Icon(Icons.volume_up_outlined),
+              title: const Text('صوت الفيديو الأصلي'),
+              value: sound,
+              onChanged: (v) {
+                setState(() => sound = v);
+                player?.setVolume(v ? 1 : 0);
+              },
+            ),
+          ],
           if (widget.kind == 'story' && schema3) ...[
             Wrap(alignment: WrapAlignment.center, spacing: 6, children: [
               const Padding(padding: EdgeInsets.only(top: 10), child: Text('تنتهي بعد')),

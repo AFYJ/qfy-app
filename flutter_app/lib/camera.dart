@@ -76,8 +76,10 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   }
 
   Future<void> finish(String path, bool video) async {
-    if (await File(path).length() > 50 * 1024 * 1024) {
-      if (mounted) toast(context, 'الملف أكبر من 50 ميغابايت');
+    // فيديو النشر قد يكبر هنا لأنه يُقص في التعديل
+    final limit = video && widget.kind != null ? 300 : 50;
+    if (await File(path).length() > limit * 1024 * 1024) {
+      if (mounted) toast(context, 'الملف أكبر من $limit ميغابايت');
       return;
     }
     if (mounted) Navigator.pop(context, (file: File(path), video: video, kind: video && kind == 'post' ? 'reel' : kind));

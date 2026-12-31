@@ -141,6 +141,7 @@ void toast(BuildContext context, String message) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
 String errorText(Object e) {
+  if (e is String) return e; // رسالة كتبناها للمستخدم
   if (e is PostgrestException && e.code == '23505') return e.message.contains('username') ? 'هذا الاسم مستخدم من قبل' : 'تم هذا من قبل';
   if (e is PostgrestException && e.code == '42501') return 'إعدادات الخصوصية لا تسمح بهذا';
   if (e is AuthException) {

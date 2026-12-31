@@ -7,7 +7,8 @@ import 'social.dart';
 import 'widgets.dart';
 
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
+  const SearchScreen({super.key, this.initial = ''});
+  final String initial;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -15,6 +16,7 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   Timer? wait;
+  late final input = TextEditingController(text: widget.initial);
   String query = '';
   bool done = false;
   List<Json> people = [], posts = [];
@@ -22,12 +24,13 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void initState() {
     super.initState();
-    search('');
+    search(widget.initial);
   }
 
   @override
   void dispose() {
     wait?.cancel();
+    input.dispose();
     super.dispose();
   }
 
@@ -59,6 +62,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           title: TextField(
+            controller: input,
             decoration: const InputDecoration(hintText: 'ابحث عن حساب أو #هاشتاك', prefixIcon: Icon(Icons.search)),
             onChanged: (v) {
               wait?.cancel();

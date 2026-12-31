@@ -97,6 +97,20 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
     show();
   }
 
+  void jump(int step) {
+    final g = group + step;
+    if (g >= widget.groups.length) {
+      Navigator.pop(context);
+      return;
+    }
+    if (g < 0) return;
+    setState(() {
+      group = g;
+      index = 0;
+    });
+    show();
+  }
+
   @override
   void dispose() {
     timer.dispose();
@@ -171,6 +185,11 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
               },
               onLongPressStart: (_) => pause(true),
               onLongPressEnd: (_) => pause(false),
+              // السحب جانباً ينتقل إلى شخص آخر
+              onHorizontalDragEnd: (d) {
+                final v = d.primaryVelocity ?? 0;
+                if (v.abs() > 300) jump(v > 0 ? 1 : -1);
+              },
               onVerticalDragEnd: (d) {
                 if ((d.primaryVelocity ?? 0) > 300) Navigator.pop(context);
               },
@@ -217,7 +236,7 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
                   if ((s['caption'] as String).isNotEmpty)
                     Padding(
                         padding: const EdgeInsets.all(16),
-                        child: Text(s['caption'] as String, style: const TextStyle(color: Colors.white, fontSize: 16, shadows: [Shadow(blurRadius: 6)]))),
+                        child: RichCaption(s['caption'] as String, lines: 4, style: const TextStyle(color: Colors.white, fontSize: 16, shadows: [Shadow(blurRadius: 6)]))),
                 ]),
               ]),
             ),
@@ -329,6 +348,7 @@ class _HighlightsState extends State<Highlights> {
           .from('highlights')
           .select('*, highlight_items(post:posts($postColumns))')
           .eq('user_id', widget.userId)
+          .order('position', ascending: true)
           .order('created_at', ascending: true);
       if (!mounted) return;
       setState(() {
@@ -346,28 +366,44 @@ class _HighlightsState extends State<Highlights> {
     } catch (_) {}
   }
 
-  Future<void> options(Json info) async {
+  Future<void> edit([({Json info, List<Json> stories})? h]) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HighlightEditor(h?.info, h?.stories ?? const [])));
+    await load();
+  }
+
+  Future<void> options(({Json info, List<Json> stories}) h) async {
+    final at = items.indexOf(h);
     final choice = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('تغيير الاسم'), onTap: () => Navigator.pop(context, 'rename')),
+          ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('تعديل الاسم والقصص والغلاف'), onTap: () => Navigator.pop(context, 'edit')),
+          if (at > 0) ListTile(leading: const Icon(Icons.arrow_upward), title: const Text('تقديم في الترتيب'), onTap: () => Navigator.pop(context, 'up')),
+          if (at < items.length - 1) ListTile(leading: const Icon(Icons.arrow_downward), title: const Text('تأخير في الترتيب'), onTap: () => Navigator.pop(context, 'down')),
           ListTile(leading: const Icon(Icons.delete_outline), title: const Text('حذف المجموعة'), onTap: () => Navigator.pop(context, 'delete')),
         ]),
       ),
     );
     if (choice == null || !mounted) return;
-    final id = info['id'] as String;
-    if (choice == 'rename') {
-      final title = await _askTitle(context, info['title'] as String);
-      if (title == null || title.isEmpty || !mounted) return;
-      await attempt(context, () => sb.from('highlights').update({'title': title}).eq('id', id));
+    if (choice == 'edit') return edit(h);
+    if (choice == 'delete') {
+      if (!await confirm(context, 'حذف المجموعة؟ تبقى قصصها في الأرشيف.', 'حذف') || !mounted) return;
+      await attempt(context, () => sb.from('highlights').delete().eq('id', h.info['id'] as String));
     } else {
-      await attempt(context, () => sb.from('highlights').delete().eq('id', id));
+      final order = [...items];
+      final to = at + (choice == 'up' ? -1 : 1);
+      order.insert(to, order.removeAt(at));
+      await attempt(context, () async {
+        for (var i = 0; i < order.length; i++) {
+          await sb.from('highlights').update({'position': i}).eq('id', order[i].info['id'] as String);
+        }
+      });
     }
     await load();
   }
+
+  Json coverOf(({Json info, List<Json> stories}) h) => h.stories.firstWhere((s) => s['id'] == h.info['cover'], orElse: () => h.stories.first);
 
   Widget circle(Widget child, String label, VoidCallback onTap, [VoidCallback? onLongPress]) => InkWell(
         onTap: onTap,
@@ -394,19 +430,101 @@ class _HighlightsState extends State<Highlights> {
     return SizedBox(
       height: 92,
       child: ListView(scrollDirection: Axis.horizontal, children: [
-        if (mine) circle(const Icon(Icons.add), 'جديد', () => push(context, const StoryArchive())),
+        if (mine) circle(const Icon(Icons.add), 'جديد', edit),
         for (final h in items)
           circle(
-            h.stories.isEmpty ? const ColoredBox(color: Color(0x22000000)) : PostThumb(h.stories.first),
+            h.stories.isEmpty ? const ColoredBox(color: Color(0x22000000)) : PostThumb(coverOf(h)),
             h.info['title'] as String,
             () {
               if (h.stories.isNotEmpty) push(context, StoryViewer([h.stories]));
             },
-            mine ? () => options(h.info) : null,
+            mine ? () => options(h) : null,
           ),
       ]),
     );
   }
+}
+
+/// إنشاء مجموعة أو تعديلها
+class HighlightEditor extends StatefulWidget {
+  const HighlightEditor(this.info, this.current, {super.key});
+  final Json? info;
+  final List<Json> current;
+
+  @override
+  State<HighlightEditor> createState() => _HighlightEditorState();
+}
+
+class _HighlightEditorState extends State<HighlightEditor> {
+  late final title = TextEditingController(text: (widget.info?['title'] as String?) ?? '');
+  late final chosen = <String>{for (final s in widget.current) s['id'] as String};
+  late String? cover = widget.info?['cover'] as String?;
+  late String? id = widget.info?['id'] as String?;
+  late final Future<List<Json>> all = sb.from('posts').select(postColumns).eq('author', myId).eq('kind', 'story').order('created_at', ascending: false).limit(200);
+  bool busy = false;
+
+  @override
+  void dispose() {
+    title.dispose();
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    final name = title.text.trim();
+    if (name.isEmpty) return toast(context, 'اكتب اسماً للمجموعة');
+    if (chosen.isEmpty) return toast(context, 'اختر قصة واحدة على الأقل');
+    setState(() => busy = true);
+    final ok = await attempt(context, () async {
+      id ??= (await sb.from('highlights').insert({'user_id': myId, 'title': name}).select().single())['id'] as String;
+      await sb.from('highlights').update({'title': name, 'cover': chosen.contains(cover) ? cover : null}).eq('id', id!);
+      await sb.from('highlight_items').upsert([for (final p in chosen) {'highlight_id': id, 'post_id': p}], onConflict: 'highlight_id,post_id', ignoreDuplicates: true);
+      final removed = [for (final s in widget.current) if (!chosen.contains(s['id'])) s['id'] as String];
+      if (removed.isNotEmpty) await sb.from('highlight_items').delete().eq('highlight_id', id!).inFilter('post_id', removed);
+    });
+    if (!mounted) return;
+    if (ok) {
+      Navigator.pop(context);
+    } else {
+      setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('مجموعة مميزة'), actions: [TextButton(onPressed: busy ? null : save, child: const Text('حفظ'))]),
+        body: Column(children: [
+          Padding(padding: const EdgeInsets.all(12), child: TextField(controller: title, maxLength: 30, decoration: const InputDecoration(labelText: 'الاسم'))),
+          const Text('اضغط لاختيار القصص، واضغط مطولاً لتحديد الغلاف', style: TextStyle(fontSize: 12, color: Colors.grey)),
+          const SizedBox(height: 8),
+          Expanded(
+            child: FutureBuilder<List<Json>>(
+              future: all,
+              builder: (context, s) {
+                if (s.hasError) return Center(child: Text(errorText(s.error!)));
+                if (!s.hasData) return const Center(child: CircularProgressIndicator());
+                if (s.data!.isEmpty) return const Empty(Icons.history, 'انشر قصة أولاً');
+                return GridView.count(crossAxisCount: 3, mainAxisSpacing: 2, crossAxisSpacing: 2, childAspectRatio: 9 / 16, children: [
+                  for (final p in s.data!)
+                    GestureDetector(
+                      onTap: () => setState(() {
+                        if (!chosen.remove(p['id'])) chosen.add(p['id'] as String);
+                      }),
+                      onLongPress: () => setState(() {
+                        cover = p['id'] as String;
+                        chosen.add(cover!);
+                      }),
+                      child: Stack(fit: StackFit.expand, children: [
+                        PostThumb(p),
+                        if (chosen.contains(p['id'])) const Positioned(top: 6, right: 6, child: CircleAvatar(radius: 12, child: Icon(Icons.check, size: 16))),
+                        if (cover == p['id']) const Positioned(bottom: 6, right: 6, child: Chip(label: Text('الغلاف'))),
+                      ]),
+                    ),
+                ]);
+              },
+            ),
+          ),
+        ]),
+      );
 }
 
 /// كل قصصي، حتى المنتهية
