@@ -278,7 +278,7 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
                     icon: const Icon(Icons.flag_outlined, color: Colors.white70)),
                 IconButton(onPressed: like, icon: Icon(liked ? Icons.favorite : Icons.favorite_border, color: liked ? const Color(0xFFFF2D55) : Colors.white, size: 28)),
                 IconButton(
-                    onPressed: () => focus.hasFocus ? answer(reply.text) : during(() async => sharePost(context, s)),
+                    onPressed: () => focus.hasFocus ? answer(reply.text) : during(() => sharePost(context, s)),
                     icon: const Icon(Icons.send_outlined, color: Colors.white)),
               ]),
             ),

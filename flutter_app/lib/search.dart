@@ -38,15 +38,21 @@ class _SearchScreenState extends State<SearchScreen> {
       if (mounted) setState(() => history = p.getStringList(_key) ?? []);
     });
     if (query.isNotEmpty) search(query);
+    hiddenChanged.addListener(prune);
     more();
   }
 
   @override
   void dispose() {
     wait?.cancel();
+    hiddenChanged.removeListener(prune);
     input.dispose();
     focus.dispose();
     super.dispose();
+  }
+
+  void prune() {
+    if (mounted) setState(() => explore = [for (final x in explore) if (!unwanted(x)) x]);
   }
 
   Future<void> keep(List<String> next) async {
@@ -81,6 +87,8 @@ class _SearchScreenState extends State<SearchScreen> {
     } finally {
       exploring = false;
     }
+    // بعد الإخفاء قد يبقى القليل فلا يمكن السحب لطلب المزيد
+    if (mounted && !exploreFailed && !exploreEnd && explore.length < 12) Future.microtask(more);
   }
 
   Future<void> search(String text) async {

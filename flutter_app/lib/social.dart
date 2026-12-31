@@ -178,6 +178,22 @@ class _SuggestionsState extends State<Suggestions> {
   }
 }
 
+final _asked = <String>{};
+Future<Map<String, String>>? _batch;
+
+/// يجمع طلبات الإطار الواحد في استعلام واحد
+Future<String?> followState(String id) async {
+  _asked.add(id);
+  _batch ??= Future(() async {
+    final ids = _asked.toList();
+    _asked.clear();
+    _batch = null;
+    final rows = await sb.from('follows').select('following, status').eq('follower', myId).inFilter('following', ids);
+    return {for (final r in rows) r['following'] as String: r['status'] as String};
+  });
+  return (await _batch!)[id];
+}
+
 class FollowButton extends StatefulWidget {
   const FollowButton(this.person, {super.key});
   final Json person;
@@ -193,8 +209,8 @@ class _FollowButtonState extends State<FollowButton> {
   @override
   void initState() {
     super.initState();
-    sb.from('follows').select().eq('follower', myId).eq('following', widget.person['id'] as String).maybeSingle().then((r) {
-      if (mounted) setState(() => state = r?['status'] as String?);
+    followState(widget.person['id'] as String).then((v) {
+      if (mounted) setState(() => state = v);
     }).catchError((Object _) {});
   }
 

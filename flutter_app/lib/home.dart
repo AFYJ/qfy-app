@@ -154,6 +154,7 @@ class _FeedState extends State<Feed> {
     load();
     counts();
     homeTop.addListener(toTop);
+    hiddenChanged.addListener(load);
   }
 
   @override
@@ -164,6 +165,7 @@ class _FeedState extends State<Feed> {
     }
     countWait?.cancel();
     homeTop.removeListener(toTop);
+    hiddenChanged.removeListener(load);
     scroll.dispose();
     super.dispose();
   }
@@ -175,19 +177,41 @@ class _FeedState extends State<Feed> {
 
   Future<void> counts() async {
     try {
-      final rows = await sb.from('messages').select('sender').eq('recipient', myId).isFilter('read_at', null);
+      final chats = await sb.rpc<List<dynamic>>('my_chats');
+      final asked = {...await sb.rpc<List<dynamic>>('chat_requests')};
       final silent = schema3 ? await sb.from('chat_prefs').select('other_id').eq('user_id', myId).eq('muted', true) : <Json>[];
       final quiet = {for (final q in silent) q['other_id']};
-      final m = [for (final r in rows) if (!quiet.contains(r['sender'])) r];
-      final n = await sb.from('notifications').select('id').eq('user_id', myId).eq('read', false);
+      var m = 0;
+      for (final r in chats) {
+        final peer = (r as Map)['peer'];
+        if (!quiet.contains(peer) && !asked.contains(peer)) m += (r['unread'] as num).toInt();
+      }
+      final n = await sb.from('notifications').select('id, type').eq('user_id', myId).eq('read', false).order('created_at', ascending: false);
       if (!mounted) return;
-      if (counted && n.length > unreadNotes && (live.foreground || !pushReady)) notify('activity', 'Take time', 'لديك إشعار جديد');
+      if (counted && n.length > unreadNotes && (live.foreground || !pushReady) && await wanted(n.first['type'] as String)) {
+        notify('activity', 'Take time', 'لديك إشعار جديد');
+      }
+      if (!mounted) return;
       counted = true;
       setState(() {
-        unreadMessages = m.length;
+        unreadMessages = m;
         unreadNotes = n.length;
       });
     } catch (_) {}
+  }
+
+  /// هل فعّلت تنبيهات هذا النوع؟
+  Future<bool> wanted(String type) async {
+    final column = switch (type) {
+      'like' || 'comment_like' => 'likes',
+      'comment' || 'reply' => 'comments',
+      'mention' => 'mentions',
+      'follow' || 'request' || 'accepted' => 'follows',
+      _ => null,
+    };
+    if (column == null) return true;
+    final p = await sb.from('notify_prefs').select().eq('user_id', myId).maybeSingle();
+    return p?[column] != false;
   }
 
   Widget action(IconData icon, int count, Widget screen) => IconButton(
@@ -352,6 +376,7 @@ class _ReelsState extends State<Reels> {
   @override
   void initState() {
     super.initState();
+    hiddenChanged.addListener(prune);
     load();
   }
 
@@ -359,17 +384,24 @@ class _ReelsState extends State<Reels> {
     if (loading || (end && !reset)) return;
     loading = true;
     try {
-      var q = sb.from('posts').select(postColumns).eq('kind', 'reel').eq('archived', false);
-      if (!reset && before != null) q = q.lt('created_at', before!);
-      final rows = await q.order('created_at', ascending: false).limit(batch);
       await loadHidden();
+      var cursor = reset ? null : before;
+      var done = false;
+      final fresh = <Json>[];
+      for (var round = 0; round < 6 && fresh.length < 4 && !done; round++) {
+        var q = sb.from('posts').select(postColumns).eq('kind', 'reel').eq('archived', false);
+        if (cursor != null) q = q.lt('created_at', cursor);
+        final rows = await q.order('created_at', ascending: false).limit(batch);
+        fresh.addAll([for (final p in rows) if (!scheduled(p) && !unwanted(p)) p]);
+        if (rows.isNotEmpty) cursor = rows.last['created_at'] as String;
+        done = rows.length < batch;
+      }
       if (!mounted) return;
-      final fresh = [for (final p in rows) if (!scheduled(p) && !unwanted(p)) p];
       final first = reset || !loaded;
       setState(() {
         list = reset ? fresh : [...list, ...fresh];
-        if (rows.isNotEmpty) before = rows.last['created_at'] as String;
-        end = rows.length < batch;
+        before = cursor;
+        end = done;
         loaded = true;
         error = null;
       });
@@ -379,6 +411,16 @@ class _ReelsState extends State<Reels> {
     } finally {
       loading = false;
     }
+  }
+
+  void prune() {
+    if (mounted) setState(() => list = [for (final p in list) if (!unwanted(p)) p]);
+  }
+
+  @override
+  void dispose() {
+    hiddenChanged.removeListener(prune);
+    super.dispose();
   }
 
   void onPage(int i) {

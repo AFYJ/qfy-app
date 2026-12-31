@@ -8,7 +8,7 @@ import 'data.dart';
 import 'ui.dart';
 import 'widgets.dart';
 
-const appVersion = '3.8.0';
+const appVersion = '4.0.0';
 
 /// معلومات الحساب وتغيير البريد
 class AccountInfo extends StatefulWidget {

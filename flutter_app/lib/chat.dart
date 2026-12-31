@@ -287,9 +287,10 @@ class _ChatScreenState extends State<ChatScreen> {
   String typed = '';
   bool pairReady = false, catching = false;
   int ticks = 0;
-  bool replied = false;
+  /// طلب مراسلة؟ مجهول حتى يُحمَّل، فلا تُرسل «شوهدت» قبل معرفته
+  late bool? asking = widget.request ? true : null;
   DateTime? seen;
-  bool get request => widget.request && !replied;
+  bool get request => asking == true;
 
   Future<void> loadSeen() async {
     try {
@@ -439,7 +440,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void markRead() {
-    if (request) return;
+    if (asking != false) return;
     sb.rpc<void>('mark_read', params: {'other': peerId}).then((_) {}).catchError((Object _) {});
   }
 
@@ -452,7 +453,10 @@ class _ChatScreenState extends State<ChatScreen> {
         final pref = await sb.from('chat_prefs').select().eq('user_id', myId).eq('other_id', peerId).maybeSingle();
         final hides = await sb.from('message_hides').select('message_id').eq('user_id', myId);
         final rows = await between().order('created_at', ascending: false).limit(40);
+        final followed = await sb.from('follows').select('follower').eq('follower', myId).eq('following', peerId).eq('status', 'active');
+        final answered = await sb.from('messages').select('id').eq('sender', myId).eq('recipient', peerId).limit(1);
         if (!mounted) return;
+        asking = followed.isEmpty && answered.isEmpty && rows.any((m) => m['sender'] == peerId);
         hidden
           ..clear()
           ..addAll([for (final h in hides) h['message_id'] as String]);
@@ -503,8 +507,8 @@ class _ChatScreenState extends State<ChatScreen> {
           if (m['id'] == temp) ...[if (!ok) {...m, 'failed': true}] else if (m['id'] != row?['id']) m,
       ]);
     }
-    if (ok && request) {
-      setState(() => replied = true);
+    if (ok && asking != false) {
+      setState(() => asking = false);
       markRead();
     }
     return ok;

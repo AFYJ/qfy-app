@@ -92,7 +92,7 @@ String newId() {
 }
 
 List<String> tagsOf(String text) => {
-      for (final m in RegExp(r'#([\p{L}\p{N}_]+)', unicode: true).allMatches(text)) m.group(1)!.toLowerCase()
+      for (final m in RegExp(r'#([\p{L}\p{M}\p{N}_]+)', unicode: true).allMatches(text)) m.group(1)!.toLowerCase()
     }.take(30).toList();
 
 Future<void> publish(
@@ -228,7 +228,13 @@ List<String> mediaFiles(Json p) => [
 /// ما أخفيته ومن كتمته، لا يراه غيري
 final hiddenPosts = <String>{}, mutedPosts = <String>{}, mutedStories = <String>{};
 
+/// يتغيّر حين يتغيّر ما أكتمه أو أخفيه، فتحدّث الشاشات المفتوحة نفسها
+final hiddenChanged = ValueNotifier<int>(0);
+
+String _hiddenState() => ([...hiddenPosts, '|', ...mutedPosts, '|', ...mutedStories]).join(',');
+
 Future<void> loadHidden() async {
+  final before = _hiddenState();
   try {
     final me = myId;
     final m = await sb.from('mutes').select().eq('user_id', me);
@@ -242,6 +248,7 @@ Future<void> loadHidden() async {
     hiddenPosts
       ..clear()
       ..addAll([for (final r in h) r['post_id'] as String]);
+    if (before != _hiddenState()) hiddenChanged.value++;
   } catch (_) {}
 }
 

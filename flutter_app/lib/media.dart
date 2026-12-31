@@ -92,7 +92,8 @@ void preloadVideo(Json post) {
 
 /// صورة أو فيديو. يعمل الفيديو وهو ظاهر فقط ويتوقف عند مغادرته
 class Media extends StatefulWidget {
-  const Media(this.post, {super.key, this.fit = BoxFit.cover, this.bucket = 'media', this.onRatio, this.onDuration, this.onReady, this.hold = false, this.tapToPause = false});
+  const Media(this.post, {super.key, this.fit = BoxFit.cover, this.bucket = 'media', this.onRatio, this.onDuration, this.onReady, this.hold = false, this.tapToPause = false, this.decodeWidth});
+  final int? decodeWidth;
   final bool tapToPause;
   final VoidCallback? onReady;
   final bool hold;
@@ -281,6 +282,7 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
         imageUrl: url!,
         cacheKey: widget.post['media_path'] as String,
         fit: widget.fit,
+        memCacheWidth: widget.decodeWidth,
         width: double.infinity,
         height: double.infinity,
         placeholder: (_, __) => wait,
@@ -338,16 +340,18 @@ class PostThumb extends StatelessWidget {
   final Json post;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+    // 1.8 تكفي الصورة العريضة داخل مربع
+    final decode = box.maxWidth.isFinite ? (box.maxWidth * MediaQuery.devicePixelRatioOf(context) * 1.8).round() : null;
     final cover = (post['cover_path'] as String?) ?? '';
     if (post['media_type'] != 'video') {
-      final image = IgnorePointer(child: Media(post));
+      final image = IgnorePointer(child: Media(post, decodeWidth: decode));
       if (((post['extra_media'] as List?) ?? const []).isEmpty) return image;
       return Stack(fit: StackFit.expand, children: [image, const Positioned(top: 6, left: 6, child: Icon(Icons.collections, color: Colors.white, size: 18, shadows: [Shadow(blurRadius: 6)]))]);
     }
     return Stack(fit: StackFit.expand, children: [
       if (cover.isNotEmpty)
-        IgnorePointer(child: Media({'id': post['id'], 'media_path': cover, 'media_type': 'image'}))
+        IgnorePointer(child: Media({'id': post['id'], 'media_path': cover, 'media_type': 'image'}, decodeWidth: decode))
       else
         FutureBuilder<Uint8List?>(
         future: videoThumb(post['media_path'] as String),
@@ -357,7 +361,7 @@ class PostThumb extends StatelessWidget {
       ),
       const Positioned(top: 6, left: 6, child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 22, shadows: [Shadow(blurRadius: 6)])),
     ]);
-  }
+  });
 }
 
 double _num(Object? v, double fallback) => v is num ? v.toDouble() : fallback;

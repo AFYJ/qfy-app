@@ -38,7 +38,7 @@ class Avatar extends StatelessWidget {
         color: const Color(0xFFF50263),
         child: path.isEmpty
             ? Text(letter, style: TextStyle(color: Colors.white, fontSize: size * .4, fontWeight: FontWeight.w600))
-            : CachedNetworkImage(imageUrl: avatarUrl(path), width: size, height: size, fit: BoxFit.cover),
+            : CachedNetworkImage(imageUrl: avatarUrl(path), width: size, height: size, fit: BoxFit.cover, memCacheWidth: (size * MediaQuery.devicePixelRatioOf(context) * 1.5).round()),
       ),
     );
     if (!story) return image;
@@ -146,7 +146,7 @@ mixin Likes<T extends StatefulWidget> on State<T> {
 Future<void> openComments(BuildContext context, Json post) => showModalBottomSheet<void>(
     context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true, builder: (_) => Comments(post));
 
-void sharePost(BuildContext context, Json post) => showModalBottomSheet<void>(
+Future<void> sharePost(BuildContext context, Json post) => showModalBottomSheet<void>(
     context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true, builder: (_) => SharePost(post));
 
 Future<void> postAction(BuildContext context, Json p, String action, VoidCallback onChanged) async {
