@@ -403,7 +403,7 @@ class _HeartTapState extends State<HeartTap> with SingleTickerProviderStateMixin
         onTap: widget.onTap,
         onDoubleTap: () {
           HapticFeedback.lightImpact();
-          beat.forward(from: 0);
+          if (!MediaQuery.of(context).disableAnimations) beat.forward(from: 0);
           widget.onDoubleTap();
         },
         child: Stack(alignment: Alignment.center, fit: StackFit.passthrough, children: [

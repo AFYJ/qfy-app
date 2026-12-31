@@ -308,7 +308,9 @@ class _ModerationState extends State<Moderation> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('لوحة الإشراف')),
+        appBar: AppBar(title: const Text('لوحة الإشراف'), actions: [
+          IconButton(tooltip: 'ملاحظات المستخدمين', icon: const Icon(Icons.feedback_outlined), onPressed: () => push(context, const FeedbackList())),
+        ]),
         body: reports == null
             ? Waiting(failed: failed, retry: load)
             : reports!.isEmpty
@@ -319,7 +321,7 @@ class _ModerationState extends State<Moderation> {
                         child: Column(children: [
                           ListTile(
                             title: Text(r['post_id'] != null ? 'بلاغ على منشور' : 'بلاغ على حساب'),
-                            subtitle: Text('${r['created_at']}'.substring(0, 10)),
+                            subtitle: Text('${r['created_at']}'.substring(0, 10) + ('${r['reason']}' == 'spam' ? '' : '\n${r['reason']}')),
                             onTap: () => r['post_id'] != null ? show(r) : openProfile(context, r['user_id'] as String),
                           ),
                           OverflowBar(children: [
@@ -338,5 +340,31 @@ class _ModerationState extends State<Moderation> {
                         ]),
                       ),
                   ]),
+      );
+}
+
+class FeedbackList extends StatelessWidget {
+  const FeedbackList({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('ملاحظات المستخدمين')),
+        body: FutureBuilder<List<Json>>(
+          future: sb.from('feedback').select().order('created_at', ascending: false).limit(100),
+          builder: (context, s) {
+            if (s.hasError) return Center(child: Text(errorText(s.error!)));
+            if (!s.hasData) return const Center(child: CircularProgressIndicator());
+            if (s.data!.isEmpty) return const Center(child: Text('لا توجد ملاحظات'));
+            return ListView(children: [
+              for (final f in s.data!)
+                ListTile(
+                  leading: Icon(f['kind'] == 'problem' ? Icons.bug_report_outlined : Icons.lightbulb_outline),
+                  title: Text(f['body'] as String),
+                  subtitle: Text('${f['created_at']}'.substring(0, 10)),
+                  onTap: () => openProfile(context, f['user_id'] as String),
+                ),
+            ]);
+          },
+        ),
       );
 }

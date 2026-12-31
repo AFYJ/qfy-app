@@ -7,6 +7,8 @@ import 'auth.dart';
 import 'call.dart';
 import 'home.dart';
 import 'live.dart';
+import 'account.dart';
+import 'prefs.dart';
 import 'notify.dart';
 import 'push.dart';
 import 'session.dart';
@@ -18,6 +20,7 @@ Future<void> main() async {
     publishableKey: 'sb_publishable_A_pDOPhVmfvNl5oPijasPw_lfE0LG2v',
   );
   await loadTheme();
+  await loadDevicePrefs();
   runApp(const QfyApp());
 }
 
@@ -37,6 +40,19 @@ class QfyApp extends StatelessWidget {
           theme: theme(Brightness.light),
           darkTheme: theme(Brightness.dark),
           themeMode: mode,
+          // حجم الخط وتقليل الحركة من إعدادات التطبيق
+          builder: (context, child) => ListenableBuilder(
+            listenable: Listenable.merge([textScale, reduceMotion]),
+            builder: (context, _) {
+              final media = MediaQuery.of(context);
+              return MediaQuery(
+                data: media.copyWith(
+                    textScaler: TextScaler.linear(media.textScaler.scale(1) * textScale.value),
+                    disableAnimations: media.disableAnimations || reduceMotion.value),
+                child: child!,
+              );
+            },
+          ),
           home: const Gate(),
         ),
       );
@@ -89,6 +105,7 @@ class _GateState extends State<Gate> {
           final row = await sb.from('profiles').select().eq('id', user.id).maybeSingle();
           if (row != null) await remember(profile: row);
           schema3 = row != null && row.containsKey('story_audience');
+          if (row != null) noteSession();
           next = row == null ? UsernameScreen(onDone: refresh) : Shell(key: ValueKey(user.id));
         }
       }

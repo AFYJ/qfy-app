@@ -1,6 +1,8 @@
 create role anon; create role authenticated;
 create schema auth; create schema storage;
 create table auth.users(id uuid primary key);
+alter table auth.users add column email text;
+create table auth.sessions(id uuid primary key, user_id uuid, created_at timestamptz default now(), updated_at timestamptz, refreshed_at timestamp, user_agent text, ip inet);
 create table auth.mfa_factors(user_id uuid, status text);
 create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('req.jwt',true),''),'{}')::jsonb $$;
 create function auth.uid() returns uuid language sql stable as $$ select (auth.jwt()->>'sub')::uuid $$;

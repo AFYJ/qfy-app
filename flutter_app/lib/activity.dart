@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'account.dart';
 import 'data.dart';
 import 'media.dart';
 import 'profile.dart';
@@ -83,6 +84,7 @@ class _ActivityState extends State<Activity> {
       'request' => 'يطلب متابعتك',
       'accepted' => 'قبل طلب متابعتك',
       'mention' => 'أشار إليك',
+      'login' => 'تسجيل دخول جديد إلى حسابك: ${n['body']}',
       _ => 'تفاعل معك',
     };
   }
@@ -99,7 +101,9 @@ class _ActivityState extends State<Activity> {
 
   void tap(Json n) {
     final post = n['post'] as Json?;
-    if (post == null) {
+    if (n['type'] == 'login') {
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const Sessions()));
+    } else if (post == null) {
       openProfile(context, n['actor'] as String);
     } else if (const ['comment', 'reply', 'comment_like'].contains(n['type'])) {
       openComments(context, post);

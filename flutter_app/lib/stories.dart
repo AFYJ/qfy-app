@@ -268,6 +268,14 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
                     ),
                   ),
                 ),
+                IconButton(
+                    tooltip: 'إبلاغ',
+                    onPressed: () => during(() async {
+                          if (!await confirm(context, 'الإبلاغ عن هذه القصة؟', 'إبلاغ') || !context.mounted) return;
+                          final ok = await attempt(context, () => sb.from('reports').insert({'reporter': myId, 'post_id': s['id'], 'reason': 'قصة'}));
+                          if (ok && context.mounted) toast(context, 'وصل بلاغك');
+                        }),
+                    icon: const Icon(Icons.flag_outlined, color: Colors.white70)),
                 IconButton(onPressed: like, icon: Icon(liked ? Icons.favorite : Icons.favorite_border, color: liked ? const Color(0xFFFF2D55) : Colors.white, size: 28)),
                 IconButton(
                     onPressed: () => focus.hasFocus ? answer(reply.text) : during(() async => sharePost(context, s)),

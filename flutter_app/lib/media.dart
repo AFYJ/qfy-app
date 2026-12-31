@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'data.dart';
+import 'prefs.dart';
 
 /// كتم الصوت مشترك بين كل المقاطع
 final muted = ValueNotifier<bool>(false);
@@ -71,7 +72,7 @@ final _warming = <String, Future<void>>{};
 
 /// يجهّز المقطع التالي قبل الوصول إليه
 void preloadVideo(Json post) {
-  if (post['media_type'] != 'video') return;
+  if (post['media_type'] != 'video' || !autoplayVideos) return;
   final path = post['media_path'] as String;
   if (_ready.containsKey(path) || _warming.containsKey(path)) return;
   _warming[path] = () async {
@@ -118,12 +119,16 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
   }
 
   bool get isVideo => widget.post['media_type'] == 'video';
+  /// ينتظر لمسة: التشغيل التلقائي متوقف (القصص مستثناة)
+  bool get waits => !autoplayVideos && widget.onDuration == null;
+  bool get manual => widget.tapToPause || waits;
   bool keeps(Media w) => w.bucket == 'media' && w.onDuration == null;
   bool get shouldPlay => visible && !paused && !widget.hold && foreground && current && tab;
 
   @override
   void initState() {
     super.initState();
+    paused = waits;
     WidgetsBinding.instance.addObserver(this);
     muted.addListener(applyVolume);
     reuse();
@@ -290,13 +295,13 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
       onVisibilityChanged: (v) {
         if (!mounted) return;
         visible = v.visibleFraction > .6;
-        if (v.visibleFraction == 0 && widget.tapToPause) paused = false;
+        if (v.visibleFraction == 0 && manual) paused = waits;
         sync();
       },
       // في المقاطع اللمسة توقف وتشغّل، وفي غيرها تكتم الصوت
       child: GestureDetector(
         onTap: () {
-          if (!widget.tapToPause) {
+          if (!manual) {
             muted.value = !muted.value;
             return;
           }
@@ -308,7 +313,7 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
           sync();
         },
         onLongPressEnd: (_) {
-          paused = false;
+          paused = waits;
           sync();
         },
         child: ColoredBox(
@@ -316,8 +321,8 @@ class _MediaState extends State<Media> with WidgetsBindingObserver {
           child: Stack(alignment: Alignment.center, fit: StackFit.expand, children: [
             if (ready) Framed(widget.post['frame'], fit: widget.fit, size: c.value.size, child: VideoPlayer(c)),
             if (ready) Overlays(widget.post['overlays']),
-            if (!ready) const Center(child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
-            if (widget.tapToPause && paused) const Center(child: IgnorePointer(child: Icon(Icons.play_arrow_rounded, color: Colors.white70, size: 84))),
+            if (!ready && !paused) const Center(child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+            if (manual && paused) const Center(child: IgnorePointer(child: Icon(Icons.play_arrow_rounded, color: Colors.white70, size: 84))),
             if (ready)
               Positioned(left: 0, right: 0, bottom: 0, child: VideoProgressIndicator(c, allowScrubbing: true, padding: const EdgeInsets.only(top: 12))),
           ]),

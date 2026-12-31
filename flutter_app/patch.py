@@ -163,6 +163,10 @@ class MainActivity : FlutterActivity() {
             if (Build.VERSION.SDK_INT >= 26) {
                 manager.createNotificationChannel(NotificationChannel("qfy", "Take time", NotificationManager.IMPORTANCE_HIGH))
             }
+            if (call.method == "device") {
+                result.success(Build.MANUFACTURER + " " + Build.MODEL)
+                return@setMethodCallHandler
+            }
             if (call.method == "ask") {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
                     requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 8)

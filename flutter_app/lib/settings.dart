@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'account.dart';
 import 'data.dart';
+import 'prefs.dart';
 import 'people.dart';
 import 'ui.dart';
 import 'theme.dart';
@@ -133,8 +135,27 @@ class _SettingsState extends State<Settings> {
         ),
       );
 
+  /// الحذف يتطلب كتابة اسم المستخدم
   Future<void> remove() async {
-    if (!await confirm(context, 'سيُحذف حسابك ومنشوراتك ورسائلك نهائياً ولا يمكن التراجع.', 'حذف الحساب') || !mounted) return;
+    final input = TextEditingController();
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف الحساب نهائياً'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('سيُحذف حسابك ومنشوراتك ورسائلك ولا يمكن التراجع. للتأكيد اكتب اسم المستخدم: ${p['username']}'),
+          TextField(controller: input, textDirection: TextDirection.ltr),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(context, input.text.trim().toLowerCase() == p['username']), child: const Text('حذف', style: TextStyle(color: Colors.red))),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) {
+      if (sure == false && input.text.isNotEmpty && mounted) toast(context, 'الاسم غير مطابق');
+      return;
+    }
     await attempt(context, () async {
       final media = await sb.from('posts').select().eq('author', myId);
       if (media.isNotEmpty) await sb.storage.from('media').remove([for (final m in media) ...mediaFiles(m)]);
@@ -145,17 +166,57 @@ class _SettingsState extends State<Settings> {
     });
   }
 
+  Widget link(IconData icon, String title, Widget Function() screen) =>
+      ListTile(leading: Icon(icon), title: Text(title), trailing: const Icon(Icons.chevron_right), onTap: () => push(context, screen()));
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('الإعدادات والخصوصية')),
         body: ListView(children: [
-          header('النشر'),
+          header('الحساب'),
+          link(Icons.person_outline, 'تعديل الملف الشخصي', () => EditProfile(p)),
+          link(Icons.badge_outlined, 'معلومات الحساب والبريد', () => const AccountInfo()),
+          ListTile(leading: const Icon(Icons.switch_account_outlined), title: const Text('تبديل الحساب'), onTap: () => showAccounts(context)),
+          header('الخصوصية'),
+          SwitchListTile(
+              secondary: const Icon(Icons.lock_outline),
+              title: const Text('حساب خاص'),
+              subtitle: const Text('منشوراتك للمتابعين المقبولين فقط'),
+              value: p['is_private'] == true,
+              onChanged: (v) => update({'is_private': v})),
+          SwitchListTile(
+              secondary: const Icon(Icons.favorite_border),
+              title: const Text('إخفاء عدد الإعجابات'),
+              value: p['hide_likes'] == true,
+              onChanged: (v) => update({'hide_likes': v})),
+          who('comments_from', 'من يعلّق على منشوراتي', Icons.mode_comment_outlined),
+          who('messages_from', 'من يراسلني', Icons.send_outlined),
+          link(Icons.people_outline, 'إدارة المتابعين', () => People(myId, followers: true)),
+          link(Icons.block, 'الحسابات المحظورة', () => const Blocked()),
+          link(Icons.notifications_paused_outlined, 'المكتومة والمخفية', () => const Muted()),
+          link(Icons.tune, 'النشر والإشارات والأرشيف', () => const PublishSettings()),
           ListTile(
-              leading: const Icon(Icons.tune),
-              title: const Text('إعدادات النشر'),
-              subtitle: const Text('الجمهور والتعليقات والمشاركة والأرشيف'),
+              leading: const Icon(Icons.auto_awesome_outlined),
+              title: const Text('خصوصية القصص والمقرّبون'),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PublishSettings()))),
+              onTap: () => schema3 ? push(context, const StorySettings()) : toast(context, 'تحتاج تشغيل ملف update-3 في Supabase أولاً')),
+          link(Icons.history, 'أرشيف القصص', () => const StoryArchive()),
+          header('الأمان'),
+          link(Icons.password, 'تغيير كلمة المرور', () => const Password()),
+          link(Icons.verified_user_outlined, 'التحقق بخطوتين', () => const TwoStep()),
+          link(Icons.devices, 'الأجهزة والجلسات', () => const Sessions()),
+          ListTile(
+              leading: const Icon(Icons.phonelink_erase),
+              title: const Text('تسجيل الخروج من كل الأجهزة'),
+              onTap: () async {
+                if (await confirm(context, 'سيُطلب تسجيل الدخول من جديد على كل الأجهزة.', 'خروج') && context.mounted) {
+                  await forget(myId);
+                  if (context.mounted) await attempt(context, () => sb.auth.signOut(scope: SignOutScope.global));
+                }
+              }),
+          if (admin) link(Icons.shield_outlined, 'لوحة الإشراف', () => const Moderation()),
+          header('الإشعارات'),
+          link(Icons.notifications_outlined, 'الإشعارات وآخر ظهور', () => const NotifySettings()),
           header('المظهر'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -173,44 +234,46 @@ class _SettingsState extends State<Settings> {
               ),
             ),
           ),
-          header('الخصوصية'),
-          SwitchListTile(
-              secondary: const Icon(Icons.lock_outline),
-              title: const Text('حساب خاص'),
-              subtitle: const Text('منشوراتك للمتابعين المقبولين فقط'),
-              value: p['is_private'] == true,
-              onChanged: (v) => update({'is_private': v})),
-          SwitchListTile(
-              secondary: const Icon(Icons.favorite_border),
-              title: const Text('إخفاء عدد الإعجابات'),
-              value: p['hide_likes'] == true,
-              onChanged: (v) => update({'hide_likes': v})),
-          who('comments_from', 'من يعلّق على منشوراتي', Icons.mode_comment_outlined),
-          who('messages_from', 'من يراسلني', Icons.send_outlined),
-          ListTile(leading: const Icon(Icons.block), title: const Text('الحسابات المحظورة'), onTap: () => push(context, const Blocked())),
-          ListTile(leading: const Icon(Icons.notifications_outlined), title: const Text('الإشعارات وآخر ظهور'), onTap: () => push(context, const NotifySettings())),
-          ListTile(leading: const Icon(Icons.notifications_paused_outlined), title: const Text('المكتومة والمخفية'), onTap: () => push(context, const Muted())),
-          header('القصص'),
           ListTile(
-              leading: const Icon(Icons.auto_awesome_outlined),
-              title: const Text('خصوصية القصص'),
-              onTap: () => schema3 ? push(context, const StorySettings()) : toast(context, 'تحتاج تشغيل ملف update-3 في Supabase أولاً')),
-          ListTile(leading: const Icon(Icons.history), title: const Text('أرشيف القصص'), onTap: () => push(context, const StoryArchive())),
-          header('الأمان'),
-          ListTile(leading: const Icon(Icons.password), title: const Text('تغيير كلمة المرور'), onTap: () => push(context, const Password())),
-          ListTile(leading: const Icon(Icons.verified_user_outlined), title: const Text('التحقق بخطوتين'), onTap: () => push(context, const TwoStep())),
-          ListTile(
-              leading: const Icon(Icons.devices),
-              title: const Text('تسجيل الخروج من كل الأجهزة'),
-              onTap: () async {
-                if (await confirm(context, 'سيُطلب تسجيل الدخول من جديد على كل الأجهزة.', 'خروج') && context.mounted) {
-                  await forget(myId);
-                  if (context.mounted) await attempt(context, () => sb.auth.signOut(scope: SignOutScope.global));
-                }
+            leading: const Icon(Icons.format_size),
+            title: const Text('حجم النص'),
+            trailing: DropdownButton<double>(
+              value: textScale.value,
+              underline: const SizedBox(),
+              items: const [
+                DropdownMenuItem(value: .9, child: Text('صغير')),
+                DropdownMenuItem(value: 1, child: Text('عادي')),
+                DropdownMenuItem(value: 1.15, child: Text('كبير')),
+                DropdownMenuItem(value: 1.3, child: Text('أكبر')),
+              ],
+              onChanged: (v) async {
+                await setTextScale(v!);
+                if (mounted) setState(() {});
+              },
+            ),
+          ),
+          SwitchListTile(
+              secondary: const Icon(Icons.animation),
+              title: const Text('تقليل الحركة'),
+              value: reduceMotion.value,
+              onChanged: (v) async {
+                await setReduceMotion(v);
+                if (mounted) setState(() {});
               }),
-          if (admin) ListTile(leading: const Icon(Icons.shield_outlined), title: const Text('لوحة الإشراف'), onTap: () => push(context, const Moderation())),
-          header('الحساب'),
-          ListTile(leading: const Icon(Icons.switch_account_outlined), title: const Text('تبديل الحساب'), onTap: () => showAccounts(context)),
+          header('البيانات والتخزين'),
+          SwitchListTile(
+              secondary: const Icon(Icons.play_circle_outline),
+              title: const Text('تشغيل الفيديو تلقائياً'),
+              subtitle: const Text('أوقفه لتوفير بيانات الهاتف'),
+              value: autoplayVideos,
+              onChanged: (v) async {
+                await setAutoplay(v);
+                if (mounted) setState(() {});
+              }),
+          link(Icons.storage_outlined, 'التخزين المؤقت', () => const StorageScreen()),
+          header('المساعدة'),
+          link(Icons.help_outline, 'المساعدة والدعم والسياسات', () => const Help()),
+          header('الخروج'),
           ListTile(leading: const Icon(Icons.logout), title: const Text('تسجيل الخروج'), onTap: () async {
                 await forget(myId);
                 await sb.auth.signOut(scope: SignOutScope.local);
