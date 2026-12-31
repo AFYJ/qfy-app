@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'settings.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -156,13 +157,16 @@ Future<void> postAction(BuildContext context, Json p, String action, VoidCallbac
     if (action == 'delete') {
       await sb.from('posts').delete().eq('id', p['id'] as String);
       await sb.storage.from('media').remove(mediaFiles(p));
+    } else if (action == 'hide') {
+      await sb.from('hidden_posts').upsert({'user_id': myId, 'post_id': p['id']}, onConflict: 'user_id,post_id', ignoreDuplicates: true);
+      hiddenPosts.add(p['id'] as String);
     } else {
       await sb.from('reports').insert({'reporter': myId, 'post_id': p['id'], 'reason': 'spam'});
     }
   });
   if (ok && context.mounted) {
-    toast(context, action == 'delete' ? 'تم الحذف' : 'وصل بلاغك');
-    if (action == 'delete') onChanged();
+    toast(context, action == 'delete' ? 'تم الحذف' : (action == 'hide' ? 'لن يظهر لك هذا المنشور' : 'وصل بلاغك'));
+    if (action != 'report') onChanged();
   }
 }
 
@@ -170,8 +174,10 @@ List<PopupMenuEntry<String>> postMenu(Json p) => [
       if (p['author'] == myId) ...const [
         PopupMenuItem(value: 'manage', child: Text('إعدادات المنشور')),
         PopupMenuItem(value: 'delete', child: Text('حذف')),
-      ] else
-        const PopupMenuItem(value: 'report', child: Text('إبلاغ')),
+      ] else ...const [
+        PopupMenuItem(value: 'hide', child: Text('لا أريد رؤية هذا')),
+        PopupMenuItem(value: 'report', child: Text('إبلاغ')),
+      ],
     ];
 
 double? frameRatio(Json post) {
@@ -222,10 +228,11 @@ class _PostCardState extends State<PostCard> with Likes<PostCard> {
           itemBuilder: (_) => postMenu(p),
         ),
       ),
-      GestureDetector(
+      HeartTap(
         onDoubleTap: () {
           if (!liked) like();
         },
+        onTap: video ? null : () => openPhoto(context, p),
         child: ViewCounter(p, child: AspectRatio(
           aspectRatio: ratio,
           child: Stack(fit: StackFit.expand, children: [
@@ -256,7 +263,8 @@ class _PostCardState extends State<PostCard> with Likes<PostCard> {
         MarkButton.save(p),
       ]),
       if ((p['caption'] as String).isNotEmpty)
-        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text('${author['username']}  ${p['caption']}')),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 4), child: Text('${author['username']}  ${p['caption']}')),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text(timeAgo(p['created_at'] as String), style: const TextStyle(fontSize: 11, color: Colors.grey))),
       const SizedBox(height: 12),
     ]);
   }
@@ -300,7 +308,12 @@ class _AlbumState extends State<Album> {
     return Stack(children: [
       PageView(
         onPageChanged: (i) => setState(() => page = i),
-        children: [for (final item in items) Media(item, key: ValueKey(item['media_path']))],
+        children: [
+          for (final item in items)
+            item['media_type'] == 'video'
+                ? Media(item, key: ValueKey(item['media_path']))
+                : GestureDetector(onTap: () => openPhoto(context, item), child: Media(item, key: ValueKey(item['media_path']))),
+        ],
       ),
       Positioned(
         bottom: 8,
@@ -357,3 +370,62 @@ class _ViewCounterState extends State<ViewCounter> {
     );
   }
 }
+
+/// قلب كبير يظهر عند الضغط مرتين
+class HeartTap extends StatefulWidget {
+  const HeartTap({super.key, required this.child, required this.onDoubleTap, this.onTap});
+  final Widget child;
+  final VoidCallback onDoubleTap;
+  final VoidCallback? onTap;
+
+  @override
+  State<HeartTap> createState() => _HeartTapState();
+}
+
+class _HeartTapState extends State<HeartTap> with SingleTickerProviderStateMixin {
+  late final beat = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
+
+  @override
+  void dispose() {
+    beat.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: widget.onTap,
+        onDoubleTap: () {
+          HapticFeedback.lightImpact();
+          beat.forward(from: 0);
+          widget.onDoubleTap();
+        },
+        child: Stack(alignment: Alignment.center, fit: StackFit.passthrough, children: [
+          widget.child,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: beat,
+                builder: (_, __) {
+                  final t = beat.value;
+                  if (t == 0 || t == 1) return const SizedBox();
+                  final grow = Curves.elasticOut.transform((t * 2).clamp(0.0, 1.0));
+                  return Opacity(
+                    opacity: t < .7 ? 1 : (1 - t) / .3,
+                    child: Center(child: Transform.scale(scale: grow, child: const Icon(Icons.favorite, color: Colors.white, size: 96, shadows: [Shadow(blurRadius: 18, color: Colors.black45)]))),
+                  );
+                },
+              ),
+            ),
+          ),
+        ]),
+      );
+}
+
+/// الصورة على كامل الشاشة، وتُكبَّر بإصبعين
+void openPhoto(BuildContext context, Json post) => Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+        body: SafeArea(child: InteractiveViewer(maxScale: 4, child: SizedBox.expand(child: Media(post, fit: BoxFit.contain)))),
+      ),
+    ));

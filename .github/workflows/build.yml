@@ -20,7 +20,7 @@ jobs:
         run: for f in *.js; do node --check "$f" || exit 1; done
       - name: Check database schema
         env: { PGPASSWORD: ci }
-        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -q -f tests/stub.sql -f supabase.sql -f update-2.sql -f update-3.sql -f tests/stories.sql -f update-4.sql -f tests/live.sql -f update-5.sql -f tests/social.sql -f update-6.sql -f tests/push.sql -f update-7.sql -f tests/publish.sql -f update-8.sql -f tests/studio.sql -f update-9.sql -f tests/chats.sql
+        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -q -f tests/stub.sql -f supabase.sql -f update-2.sql -f update-3.sql -f tests/stories.sql -f update-4.sql -f tests/live.sql -f update-5.sql -f tests/social.sql -f update-6.sql -f tests/push.sql -f update-7.sql -f tests/publish.sql -f update-8.sql -f tests/studio.sql -f update-9.sql -f tests/chats.sql -f update-10.sql -f tests/mutes.sql
       - name: Package web app
         run: mkdir site && cp -r index.html styles.css config.js db.js app.js studio.js social.js chat.js pwa.js sw.js boot.js privacy.html manifest.webmanifest icons site/
       - uses: actions/upload-artifact@v6

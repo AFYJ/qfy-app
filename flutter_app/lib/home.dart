@@ -187,6 +187,7 @@ class _FeedState extends State<Feed> {
   Future<void> load() async {
     try {
       final ids = [...await followingIds(), myId];
+      await loadHidden();
       final results = await Future.wait<dynamic>([
         page(ids),
         refreshStories(ids),
@@ -214,14 +215,14 @@ class _FeedState extends State<Feed> {
     final own = await q.order('created_at', ascending: false).limit(10);
     final full = own.length == 10;
     final last = own.isEmpty ? null : own.last['created_at'] as String;
-    final items = [for (final p in own) if (!scheduled(p)) {...p, 'feed_at': p['created_at']}];
+    final items = [for (final p in own) if (!scheduled(p) && !unwanted(p)) {...p, 'feed_at': p['created_at']}];
     try {
       var r = sb.from('reposts').select('created_at, profile:profiles(username), post:posts($postColumns)').inFilter('user_id', ids);
       if (before != null) r = r.lt('created_at', before);
       if (full) r = r.gte('created_at', last!);
       for (final row in await r.order('created_at', ascending: false).limit(20)) {
         final p = row['post'];
-        if (p is! Map || p['archived'] == true) continue;
+        if (p is! Map || p['archived'] == true || unwanted(p.cast<String, dynamic>())) continue;
         if (items.any((x) => x['id'] == p['id'])) continue;
         items.add({...p.cast<String, dynamic>(), 'reposter': (row['profile'] as Map)['username'], 'feed_at': row['created_at']});
       }
@@ -300,7 +301,7 @@ class _FeedState extends State<Feed> {
                           final byAuthor = activeStories.value;
                           bool seen(String id) => byAuthor[id]!.every((s) => seenStories.value.contains(s['id']));
                           // من أتابعهم فقط، وغير المشاهَد أولاً
-                          final others = [for (final id in feedIds) if (id != myId && byAuthor[id] != null) id];
+                          final others = [for (final id in feedIds) if (id != myId && byAuthor[id] != null && !mutedStories.contains(id)) id];
                           final order = [...others.where((id) => !seen(id)), ...others.where(seen)];
                           homeStories = [if (byAuthor[myId] != null) myId, ...order];
                           return ListView(scrollDirection: Axis.horizontal, children: [
@@ -332,7 +333,8 @@ class _ReelsState extends State<Reels> {
 
   Future<List<Json>> load() async {
     final rows = await sb.from('posts').select(postColumns).eq('kind', 'reel').eq('archived', false).order('created_at', ascending: false).limit(30);
-    return [for (final p in rows) if (!scheduled(p)) p];
+    await loadHidden();
+    return [for (final p in rows) if (!scheduled(p) && !unwanted(p)) p];
   }
 
   @override
@@ -404,7 +406,7 @@ class _ReelPageState extends State<ReelPage> with Likes<ReelPage> {
     final author = post['profile'] as Json;
     final caption = post['caption'] as String;
     return Stack(fit: StackFit.expand, children: [
-      GestureDetector(
+      HeartTap(
         onDoubleTap: () {
           if (!liked) like();
         },

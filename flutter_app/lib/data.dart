@@ -187,6 +187,9 @@ void clearCaches() {
   chatCache.clear();
   _links.clear();
   _thumbs.clear();
+  hiddenPosts.clear();
+  mutedPosts.clear();
+  mutedStories.clear();
   dropVideos();
 }
 
@@ -219,6 +222,39 @@ List<String> mediaFiles(Json p) => [
       for (final m in (p['extra_media'] as List?) ?? const []) m as String,
       if (((p['cover_path'] as String?) ?? '').isNotEmpty) p['cover_path'] as String,
     ];
+
+/// ما أخفيته ومن كتمته، لا يراه غيري
+final hiddenPosts = <String>{}, mutedPosts = <String>{}, mutedStories = <String>{};
+
+Future<void> loadHidden() async {
+  try {
+    final me = myId;
+    final m = await sb.from('mutes').select().eq('user_id', me);
+    final h = await sb.from('hidden_posts').select('post_id').eq('user_id', me);
+    mutedPosts
+      ..clear()
+      ..addAll([for (final r in m) if (r['posts'] == true) r['muted_id'] as String]);
+    mutedStories
+      ..clear()
+      ..addAll([for (final r in m) if (r['stories'] == true) r['muted_id'] as String]);
+    hiddenPosts
+      ..clear()
+      ..addAll([for (final r in h) r['post_id'] as String]);
+  } catch (_) {}
+}
+
+bool unwanted(Json p) => hiddenPosts.contains(p['id']) || mutedPosts.contains(p['author']);
+
+/// «منذ ٣ س» بدل التاريخ الطويل
+String timeAgo(String iso) {
+  final t = DateTime.parse(iso).toLocal();
+  final d = DateTime.now().difference(t);
+  if (d.inMinutes < 1) return 'الآن';
+  if (d.inHours < 1) return 'منذ ${d.inMinutes} د';
+  if (d.inDays < 1) return 'منذ ${d.inHours} س';
+  if (d.inDays < 7) return 'منذ ${d.inDays} ي';
+  return '${t.day}/${t.month}/${t.year}';
+}
 
 /// مجدول ولم يحن وقته
 bool scheduled(Json p) => p['publish_at'] != null && DateTime.parse(p['publish_at'] as String).isAfter(DateTime.now());

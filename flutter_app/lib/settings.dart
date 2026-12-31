@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data.dart';
+import 'people.dart';
 import 'ui.dart';
 import 'theme.dart';
 import 'publishing.dart';
@@ -187,6 +188,7 @@ class _SettingsState extends State<Settings> {
           who('comments_from', 'من يعلّق على منشوراتي', Icons.mode_comment_outlined),
           who('messages_from', 'من يراسلني', Icons.send_outlined),
           ListTile(leading: const Icon(Icons.block), title: const Text('الحسابات المحظورة'), onTap: () => push(context, const Blocked())),
+          ListTile(leading: const Icon(Icons.notifications_paused_outlined), title: const Text('المكتومة والمخفية'), onTap: () => push(context, const Muted())),
           header('القصص'),
           ListTile(
               leading: const Icon(Icons.auto_awesome_outlined),
@@ -386,40 +388,5 @@ class _TwoStepState extends State<TwoStep> {
                   FilledButton(onPressed: verify, child: const Text('تأكيد')),
                 ],
               ]),
-      );
-}
-
-/// قائمة المتابعين أو المتابَعين
-class People extends StatelessWidget {
-  const People(this.userId, {super.key, required this.followers});
-  final String userId;
-  final bool followers;
-
-  Future<List<Json>> load() async {
-    final rows = await sb
-        .from('follows')
-        .select(followers ? 'follower' : 'following')
-        .eq(followers ? 'following' : 'follower', userId)
-        .eq('status', 'active');
-    final ids = [for (final r in rows) r[followers ? 'follower' : 'following'] as String];
-    if (ids.isEmpty) return [];
-    return sb.from('profiles').select().inFilter('id', ids);
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(followers ? 'المتابِعون' : 'يتابع')),
-        body: FutureBuilder<List<Json>>(
-          future: load(),
-          builder: (context, s) {
-            if (s.hasError) return Center(child: Text(errorText(s.error!)));
-            if (!s.hasData) return const Skeleton.list();
-            if (s.data!.isEmpty) return const Empty(Icons.people_outline, 'لا أحد بعد');
-            return ListView(children: [
-              for (final u in s.data!)
-                ListTile(leading: Avatar(u), title: Text(u['username'] as String), subtitle: Text(u['name'] as String), onTap: () => openProfile(context, u['id'] as String)),
-            ]);
-          },
-        ),
       );
 }

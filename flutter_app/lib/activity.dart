@@ -73,7 +73,7 @@ class _ActivityState extends State<Activity> {
                     ListTile(
                       leading: Avatar(n['who'] as Json),
                       title: Text((n['who'] as Json)['username'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: Text(label(n), maxLines: 2, overflow: TextOverflow.ellipsis),
+                      subtitle: Text('${label(n)} · ${timeAgo(n['created_at'] as String)}', maxLines: 2, overflow: TextOverflow.ellipsis),
                       onTap: () => openProfile(context, n['actor'] as String),
                       trailing: n['type'] == 'request'
                           ? Row(mainAxisSize: MainAxisSize.min, children: [

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'people.dart';
 import 'chat.dart';
 import 'data.dart';
 import 'ui.dart';
@@ -14,23 +16,22 @@ class PostGrid extends StatelessWidget {
   final List<Json> posts;
 
   @override
-  Widget build(BuildContext context) => SliverGrid.count(
-        crossAxisCount: 3,
-        mainAxisSpacing: 2,
-        crossAxisSpacing: 2,
-        children: [
-          for (final p in posts)
-            GestureDetector(
-              key: ValueKey(p['id']),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (context) => Scaffold(
-                  appBar: AppBar(title: const Text('المنشور')),
-                  body: ListView(children: [PostCard(p, onChanged: () => Navigator.pop(context))]),
-                ),
-              )),
-              child: PostThumb(p),
-            ),
-        ],
+  Widget build(BuildContext context) => SliverGrid.builder(
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 2, crossAxisSpacing: 2),
+        itemCount: posts.length,
+        itemBuilder: (context, i) {
+          final p = posts[i];
+          return GestureDetector(
+            key: ValueKey(p['id']),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (context) => Scaffold(
+                appBar: AppBar(title: const Text('المنشور')),
+                body: ListView(children: [PostCard(p, onChanged: () => Navigator.pop(context))]),
+              ),
+            )),
+            child: PostThumb(p),
+          );
+        },
       );
 }
 
@@ -44,7 +45,9 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   Json? profile;
-  List<Json> posts = [];
+  List<Json> posts = [], reels = [];
+  bool morePosts = false, moreReels = false, loadingMore = false;
+  int total = 0, requests = 0;
   int followers = 0, following = 0;
   String? state;
   bool failed = false;
@@ -69,32 +72,82 @@ class _ProfileScreenState extends State<ProfileScreen> {
     load();
   }
 
+  static const batch = 30;
+
+  String get _visible => 'publish_at.is.null,publish_at.lte.${DateTime.now().toUtc().toIso8601String()}';
+
+  /// المثبتة أولاً ثم الأحدث
+  Future<List<Json>> grid(String kind, int from, int count) => sb
+      .from('posts')
+      .select(postColumns)
+      .eq('author', widget.userId)
+      .eq('kind', kind)
+      .eq('archived', false)
+      .or(_visible)
+      .order('pinned', ascending: false)
+      .order('created_at', ascending: false)
+      .range(from, from + count - 1);
+
   Future<void> load() async {
     try {
       final id = widget.userId;
       refreshStories([id]).catchError((Object _) {});
+      // لا نقلّص ما سبق تحميله
+      final p = posts.length > batch ? posts.length : batch, v = reels.length > batch ? reels.length : batch;
       final r = await Future.wait<dynamic>([
         sb.from('profiles').select().eq('id', id).single(),
-        sb.from('posts').select(postColumns).eq('author', id).inFilter('kind', ['post', 'reel']).eq('archived', false).order('created_at', ascending: false),
-        sb.from('follows').select('follower').eq('following', id).eq('status', 'active'),
-        sb.from('follows').select('following').eq('follower', id).eq('status', 'active'),
+        grid('post', 0, p),
+        grid('reel', 0, v),
+        sb.from('posts').count(CountOption.exact).eq('author', id).inFilter('kind', ['post', 'reel']).eq('archived', false).or(_visible),
+        sb.from('follows').count(CountOption.exact).eq('following', id).eq('status', 'active'),
+        sb.from('follows').count(CountOption.exact).eq('follower', id).eq('status', 'active'),
         sb.from('follows').select().eq('follower', myId).eq('following', id),
+        if (mine) sb.from('follows').count(CountOption.exact).eq('following', myId).eq('status', 'pending'),
       ]);
       if (!mounted) return;
       setState(() {
         revision++;
         profile = r[0] as Json;
         posts = r[1] as List<Json>;
-        followers = (r[2] as List).length;
-        following = (r[3] as List).length;
-        final f = r[4] as List<Json>;
+        reels = r[2] as List<Json>;
+        morePosts = posts.length == p;
+        moreReels = reels.length == v;
+        total = r[3] as int;
+        followers = r[4] as int;
+        following = r[5] as int;
+        final f = r[6] as List<Json>;
         state = f.isEmpty ? null : f.first['status'] as String;
+        requests = mine ? r[7] as int : 0;
         failed = false;
       });
     } catch (e) {
       if (mounted) setState(() => failed = true);
     }
     await loadMarked();
+  }
+
+  Future<void> more() async {
+    final video = section == 1;
+    if (loadingMore || section > 1 || !(video ? moreReels : morePosts)) return;
+    loadingMore = true;
+    try {
+      final list = video ? reels : posts;
+      final next = await grid(video ? 'reel' : 'post', list.length, batch);
+      if (mounted) {
+        final have = {for (final x in list) x['id']};
+        final all = [...list, for (final x in next) if (!have.contains(x['id'])) x];
+        setState(() {
+          if (video) {
+            reels = all;
+            moreReels = next.length == batch;
+          } else {
+            posts = all;
+            morePosts = next.length == batch;
+          }
+        });
+      }
+    } catch (_) {}
+    loadingMore = false;
   }
 
   Future<List<Json>> marked(String table) async {
@@ -152,7 +205,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> userAction(String action) async {
-    if (action == 'block') {
+    if (action == 'mute') {
+      await muteSheet(context, widget.userId);
+    } else if (action == 'block') {
       if (!await confirm(context, 'لن يرى أي منكما الآخر، وتُلغى المتابعة بينكما.', 'حظر') || !mounted) return;
       final ok = await attempt(context, () => sb.from('blocks').insert({'blocker': myId, 'blocked': widget.userId}));
       if (ok && mounted) {
@@ -175,17 +230,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
     }
     final locked = !mine && p['is_private'] == true && state != 'active';
-    // المثبتة أولاً
-    final ordered = [for (final x in posts) if (x['pinned'] == true) x, for (final x in posts) if (x['pinned'] != true) x];
     final shown = locked
         ? <Json>[]
-        : section == 4
-            ? tagged
-        : section == 2
-            ? reposts
-            : section == 3
-                ? bookmarks
-                : [for (final x in ordered) if (!scheduled(x) && (x['kind'] == 'reel') == (section == 1)) x];
+        : [posts, reels, reposts, bookmarks, tagged][section];
     const nothing = ['لا توجد منشورات بعد', 'لا توجد مقاطع بعد', 'لم يُعد نشر شيء بعد', 'لا توجد محفوظات بعد', 'لم يُشر إليه أحد بعد'];
     return Scaffold(
       appBar: AppBar(
@@ -201,18 +248,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
           else
             PopupMenuButton<String>(
               onSelected: userAction,
-              itemBuilder: (_) => const [PopupMenuItem(value: 'block', child: Text('حظر')), PopupMenuItem(value: 'report', child: Text('إبلاغ'))],
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'mute', child: Text('كتم')),
+                PopupMenuItem(value: 'block', child: Text('حظر')),
+                PopupMenuItem(value: 'report', child: Text('إبلاغ')),
+              ],
             ),
         ],
       ),
-      body: RefreshIndicator(
+      body: NotificationListener<ScrollNotification>(
+        onNotification: (n) {
+          if (n.metrics.axis == Axis.vertical && n.metrics.extentAfter < 600) more();
+          return false;
+        },
+        child: RefreshIndicator(
         onRefresh: load,
         child: CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Row(children: [Avatar(p, size: 84), count(posts.length, 'منشور'), count(followers, 'متابِع', locked ? null : () => open(People(widget.userId, followers: true))), count(following, 'يتابع', locked ? null : () => open(People(widget.userId, followers: false)))]),
+                Row(children: [Avatar(p, size: 84), count(total, 'منشور'), count(followers, 'متابِع', locked ? null : () => open(People(widget.userId, followers: true))), count(following, 'يتابع', locked ? null : () => open(People(widget.userId, followers: false)))]),
                 const SizedBox(height: 10),
                 Text(p['name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
                 if ((p['bio'] as String).isNotEmpty) Text(p['bio'] as String),
@@ -238,6 +294,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Expanded(child: OutlinedButton(onPressed: () => openChat(context, p), child: const Text('رسالة'))),
                   ]),
                 const SizedBox(height: 8),
+                OutlinedButton.icon(onPressed: () => shareProfile(context, p), icon: const Icon(Icons.ios_share, size: 18), label: const Text('مشاركة الملف')),
+                if (mine && requests > 0)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Badge(label: Text('$requests'), child: const Icon(Icons.person_add_alt)),
+                    title: const Text('طلبات المتابعة'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => open(const FollowRequests()),
+                  ),
+                const SizedBox(height: 8),
                 if (!locked && schema3) Highlights(widget.userId, version: revision),
                 SegmentedButton<int>(
                   showSelectedIcon: false,
@@ -262,6 +328,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             SliverToBoxAdapter(child: Empty(const [Icons.grid_on, Icons.smart_display_outlined, Icons.repeat, Icons.bookmark_border, Icons.alternate_email][section], nothing[section])),
           PostGrid(shown),
         ]),
+      ),
       ),
     );
   }

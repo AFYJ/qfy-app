@@ -37,6 +37,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final q = text.replaceAll(RegExp(r'[,()%*\\#@"]'), '').trim().toLowerCase();
     final hashtag = text.trim().startsWith('#');
     await attempt(context, () async {
+      await loadHidden();
       var found = sb.from('posts').select(postColumns).inFilter('kind', ['post', 'reel']).eq('archived', false);
       if (hashtag && q.isNotEmpty) {
         found = found.contains('tags', [q]);
@@ -47,7 +48,7 @@ class _SearchScreenState extends State<SearchScreen> {
       final u = q.isEmpty || hashtag ? <Json>[] : await sb.from('profiles').select().or('username.ilike.%$q%,name.ilike.%$q%').limit(20);
       if (!mounted || query != text) return;
       setState(() {
-        posts = [for (final x in p) if (!scheduled(x)) x];
+        posts = [for (final x in p) if (!scheduled(x) && !unwanted(x)) x];
         people = u;
         done = true;
       });

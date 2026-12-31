@@ -11,6 +11,7 @@ import 'data.dart';
 import 'ui.dart';
 import 'live.dart';
 import 'media.dart';
+import 'people.dart';
 import 'notify.dart';
 import 'swipe.dart';
 import 'settings.dart';
@@ -640,6 +641,17 @@ class _ChatScreenState extends State<ChatScreen> {
       );
     }
     final words = Text(kind == 'call' ? '📞 $body' : body, style: TextStyle(color: ink, fontSize: 16));
+    // مشاركة حساب
+    if (m['post_id'] == null && RegExp(r'^@[a-z0-9_.]{3,20}$').hasMatch(body)) {
+      return InkWell(
+        onTap: () => openByUsername(context, body.substring(1)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.account_circle_outlined, color: ink),
+          const SizedBox(width: 8),
+          Text(body, textDirection: TextDirection.ltr, style: TextStyle(color: ink, fontSize: 16, fontWeight: FontWeight.w700, decoration: TextDecoration.underline, decorationColor: ink)),
+        ]),
+      );
+    }
     if (m['post_id'] == null) return words;
     // رد على قصة
     return InkWell(
