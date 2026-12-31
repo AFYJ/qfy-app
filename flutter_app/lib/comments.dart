@@ -14,7 +14,9 @@ class Comments extends StatefulWidget {
 
 class _CommentsState extends State<Comments> {
   final body = TextEditingController();
-  final open = <String>{};
+  final open = <String>{}, liked = <String>{};
+  int want = 20;
+  bool more = false;
   List<Json>? list;
   Json? replyTo;
   bool showHidden = false, sending = false;
@@ -33,16 +35,57 @@ class _CommentsState extends State<Comments> {
     super.dispose();
   }
 
+  static const columns = '*, profile:profiles!comments_author_fkey(*)';
+
+  /// المثبتة ثم الأحدث، على دفعات، ومعها ردودها
   Future<void> load() async {
     try {
-      final rows = await sb.from('comments').select('*, profile:profiles!comments_author_fkey(*)').eq('post_id', widget.post['id']).order('created_at', ascending: true);
-      if (mounted) setState(() => list = rows);
+      final top = await sb
+          .from('comments')
+          .select(columns)
+          .eq('post_id', widget.post['id'])
+          .isFilter('parent', null)
+          .order('pinned', ascending: false)
+          .order('created_at', ascending: false)
+          .limit(want);
+      final ids = [for (final c in top) c['id'] as String];
+      final replies = ids.isEmpty ? <Json>[] : await sb.from('comments').select(columns).inFilter('parent', ids).order('created_at', ascending: true);
+      // من حظرني لا يظهر ملفه، فلا نعرض تعليقه
+      final all = [for (final c in [...top, ...replies]) if (c['profile'] != null) c];
+      final mine = all.isEmpty
+          ? <Json>[]
+          : await sb.from('comment_likes').select('comment_id').eq('user_id', myId).inFilter('comment_id', [for (final c in all) c['id'] as String]);
+      if (!mounted) return;
+      setState(() {
+        list = all;
+        more = top.length == want;
+        liked
+          ..clear()
+          ..addAll([for (final r in mine) r['comment_id'] as String]);
+      });
     } catch (e) {
       if (mounted) {
         setState(() => list ??= []);
         toast(context, errorText(e));
       }
     }
+  }
+
+  final liking = <String>{};
+
+  Future<void> like(Json c) async {
+    final id = c['id'] as String;
+    if (!liking.add(id)) return;
+    final on = !liked.contains(id);
+    void show(bool v) => setState(() {
+          v ? liked.add(id) : liked.remove(id);
+          c['like_count'] = ((c['like_count'] as int?) ?? 0) + (v ? 1 : -1);
+        });
+    show(on);
+    final row = <String, Object>{'comment_id': id, 'user_id': myId};
+    final ok = await attempt(context, () => on ? sb.from('comment_likes').insert(row) : sb.from('comment_likes').delete().match(row));
+    if (!ok && mounted) show(!on);
+    liking.remove(id);
   }
 
   Future<void> send() async {
@@ -117,10 +160,22 @@ class _CommentsState extends State<Comments> {
         if (c['hidden'] == true) const Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: Text('مخفي', style: TextStyle(fontSize: 11, color: Colors.grey))),
       ]),
       subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(c['body'] as String, style: TextStyle(color: c['hidden'] == true ? Colors.grey : null)),
-        InkWell(onTap: () => setState(() => replyTo = c), child: const Padding(padding: EdgeInsets.only(top: 4), child: Text('رد', style: TextStyle(fontSize: 12, color: Colors.grey)))),
+        RichCaption(c['body'] as String, lines: 8, style: TextStyle(color: c['hidden'] == true ? Colors.grey : null)),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Row(children: [
+            Text(timeAgo(c['created_at'] as String), style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            if (((c['like_count'] as int?) ?? 0) > 0) Text('  ·  ${c['like_count']} إعجاب', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            const SizedBox(width: 14),
+            InkWell(onTap: () => setState(() => replyTo = c), child: const Text('رد', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.grey))),
+          ]),
+        ),
       ]),
-      trailing: IconButton(onPressed: () => options(c), icon: const Icon(Icons.more_horiz, size: 18)),
+      trailing: IconButton(
+        tooltip: 'إعجاب',
+        onPressed: () => like(c),
+        icon: Icon(liked.contains(c['id']) ? Icons.favorite : Icons.favorite_border, size: 18, color: liked.contains(c['id']) ? const Color(0xFFFF2D55) : null),
+      ),
       onLongPress: () => options(c),
     );
   }
@@ -145,6 +200,14 @@ class _CommentsState extends State<Comments> {
         ));
         if (open.contains(id)) out.addAll([for (final r in replies) tile(r, reply: true)]);
       }
+    }
+    if (more) {
+      out.add(TextButton(
+          onPressed: () {
+            want += 20;
+            load();
+          },
+          child: const Text('عرض المزيد من التعليقات')));
     }
     final hidden = all.where((c) => c['hidden'] == true && c['author'] != myId).length;
     if (owner && hidden > 0) {

@@ -11,6 +11,13 @@ import 'social.dart';
 import 'stories.dart';
 import 'widgets.dart';
 
+void openPost(BuildContext context, Json p) => Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: const Text('المنشور')),
+        body: ListView(children: [PostCard(p, onChanged: () => Navigator.pop(context))]),
+      ),
+    ));
+
 class PostGrid extends StatelessWidget {
   const PostGrid(this.posts, {super.key});
   final List<Json> posts;
@@ -23,12 +30,7 @@ class PostGrid extends StatelessWidget {
           final p = posts[i];
           return GestureDetector(
             key: ValueKey(p['id']),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (context) => Scaffold(
-                appBar: AppBar(title: const Text('المنشور')),
-                body: ListView(children: [PostCard(p, onChanged: () => Navigator.pop(context))]),
-              ),
-            )),
+            onTap: () => openPost(context, p),
             child: PostThumb(p),
           );
         },

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'chat.dart';
 import 'data.dart';
 import 'settings.dart';
+import 'social.dart';
 import 'ui.dart';
 import 'widgets.dart';
 
@@ -90,7 +91,24 @@ class People extends StatelessWidget {
                 },
                 child: const Text('إزالة'),
               )
-            : null,
+            : FollowButton(u, key: ValueKey(u['id'])),
+      );
+}
+
+/// من أعجبه منشوري (لا يراها غير صاحب المنشور)
+class LikedBy extends StatelessWidget {
+  const LikedBy(this.postId, {super.key});
+  final String postId;
+
+  @override
+  Widget build(BuildContext context) => _PeopleList(
+        title: 'الإعجابات',
+        empty: 'لا إعجابات بعد',
+        load: () async {
+          final rows = await sb.from('likes').select('user_id').eq('post_id', postId).limit(300);
+          return _profiles([for (final r in rows) r['user_id'] as String]);
+        },
+        trailing: (u, run) => FollowButton(u, key: ValueKey(u['id'])),
       );
 }
 

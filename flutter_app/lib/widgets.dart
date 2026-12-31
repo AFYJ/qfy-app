@@ -252,7 +252,11 @@ class _PostCardState extends State<PostCard> with Likes<PostCard> {
       if (scheduled(p)) Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 0), child: Text('مجدول، لا يراه غيرك بعد', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.primary))),
       Row(children: [
         IconButton(onPressed: like, icon: Icon(liked ? Icons.favorite : Icons.favorite_border, color: liked ? const Color(0xFFFF2D55) : null)),
-        if (!hideLikes) Text('$likes'),
+        if (!hideLikes)
+          GestureDetector(
+            onTap: p['author'] == myId ? () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LikedBy(p['id'] as String))) : null,
+            child: Padding(padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4), child: Text('$likes')),
+          ),
         if (p['comments_off'] != true) ...[
           IconButton(onPressed: () async {
             await openComments(context, p);
