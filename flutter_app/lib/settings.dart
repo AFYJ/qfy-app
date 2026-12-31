@@ -188,6 +188,7 @@ class _SettingsState extends State<Settings> {
           who('comments_from', 'من يعلّق على منشوراتي', Icons.mode_comment_outlined),
           who('messages_from', 'من يراسلني', Icons.send_outlined),
           ListTile(leading: const Icon(Icons.block), title: const Text('الحسابات المحظورة'), onTap: () => push(context, const Blocked())),
+          ListTile(leading: const Icon(Icons.notifications_outlined), title: const Text('الإشعارات وآخر ظهور'), onTap: () => push(context, const NotifySettings())),
           ListTile(leading: const Icon(Icons.notifications_paused_outlined), title: const Text('المكتومة والمخفية'), onTap: () => push(context, const Muted())),
           header('القصص'),
           ListTile(
@@ -387,6 +388,68 @@ class _TwoStepState extends State<TwoStep> {
                   TextField(controller: code, maxLength: 6, keyboardType: TextInputType.number),
                   FilledButton(onPressed: verify, child: const Text('تأكيد')),
                 ],
+              ]),
+      );
+}
+
+class NotifySettings extends StatefulWidget {
+  const NotifySettings({super.key});
+
+  @override
+  State<NotifySettings> createState() => _NotifySettingsState();
+}
+
+class _NotifySettingsState extends State<NotifySettings> {
+  Json? prefs;
+  bool visible = true, failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    if (failed) setState(() => failed = false);
+    final ok = await attempt(context, () async {
+      final p = await sb.from('notify_prefs').select().eq('user_id', myId).maybeSingle();
+      final s = await sb.from('presence').select('visible').eq('user_id', myId).maybeSingle();
+      if (mounted) {
+        setState(() {
+          prefs = p ?? {};
+          visible = s?['visible'] != false;
+        });
+      }
+    });
+    if (!ok && mounted) setState(() => failed = true);
+  }
+
+  Future<void> save(String key, bool v) async {
+    setState(() => prefs![key] = v);
+    final ok = await attempt(context, () => sb.from('notify_prefs').upsert({'user_id': myId, key: v}));
+    if (!ok && mounted) setState(() => prefs![key] = !v);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('الإشعارات وآخر ظهور')),
+        body: prefs == null
+            ? (failed ? Center(child: TextButton(onPressed: load, child: const Text('إعادة المحاولة'))) : const Center(child: CircularProgressIndicator()))
+            : ListView(children: [
+                const Padding(padding: EdgeInsets.all(16), child: Text('أي تنبيهات تصلك على الهاتف', style: TextStyle(fontWeight: FontWeight.w800))),
+                for (final k in const [('likes', 'الإعجابات'), ('comments', 'التعليقات والردود'), ('mentions', 'الإشارات'), ('follows', 'المتابعة وطلباتها'), ('messages', 'الرسائل')])
+                  SwitchListTile(title: Text(k.$2), value: prefs![k.$1] != false, onChanged: (v) => save(k.$1, v)),
+                const Divider(),
+                SwitchListTile(
+                  title: const Text('إظهار آخر ظهوري'),
+                  subtitle: const Text('يراه من تتبادل معهم الرسائل. إن أخفيته فلن ترى ظهورهم'),
+                  value: visible,
+                  onChanged: (v) async {
+                    setState(() => visible = v);
+                    final ok = await attempt(context, () => sb.from('presence').upsert({'user_id': myId, 'visible': v}));
+                    if (!ok && mounted) setState(() => visible = !v);
+                  },
+                ),
               ]),
       );
 }

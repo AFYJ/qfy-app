@@ -30,6 +30,8 @@ void listenNotifications(String? userId) {
     try {
       final pref = await sb.from('chat_prefs').select().eq('user_id', userId).eq('other_id', from).maybeSingle();
       if (pref?['muted'] == true) return;
+      final mine = await sb.from('notify_prefs').select('messages').eq('user_id', userId).maybeSingle();
+      if (mine?['messages'] == false) return;
       final who = await sb.from('profiles').select('username').eq('id', from).single();
       await notify(from, who['username'] as String, messagePreview(m));
     } catch (_) {}

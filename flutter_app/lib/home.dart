@@ -33,6 +33,18 @@ class _ShellState extends State<Shell> {
   int tab = 0;
   int version = 0, reelsRound = 0;
   bool reelsOpened = false;
+  Timer? beat;
+
+  /// آخر ظهور ما دام التطبيق أمامي
+  void touch() {
+    if (live.foreground) sb.from('presence').upsert({'user_id': myId, 'seen_at': DateTime.now().toUtc().toIso8601String()}).then((_) {}).catchError((Object _) {});
+  }
+
+  @override
+  void dispose() {
+    beat?.cancel();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -40,6 +52,8 @@ class _ShellState extends State<Shell> {
     askNotifications();
     loadMarks();
     startPush(signedIn: true);
+    touch();
+    beat = Timer.periodic(const Duration(seconds: 60), (_) => touch());
   }
 
   @override

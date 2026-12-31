@@ -49,7 +49,8 @@ String when(String iso) {
 }
 
 class Inbox extends StatefulWidget {
-  const Inbox({super.key});
+  const Inbox({super.key, this.requestsOnly = false});
+  final bool requestsOnly;
 
   @override
   State<Inbox> createState() => _InboxState();
@@ -59,6 +60,7 @@ typedef Conversation = ({Json peer, Json last, int unread, bool pinned, bool arc
 
 class _InboxState extends State<Inbox> {
   List<Conversation>? chats;
+  Set<String> requests = {};
   bool failed = false;
   bool archived = false;
   String filter = '';
@@ -98,6 +100,7 @@ class _InboxState extends State<Inbox> {
     final ok = await attempt(context, () async {
       final rows = await sb.rpc<List<dynamic>>('my_chats');
       final prefs = await sb.from('chat_prefs').select().eq('user_id', myId);
+      final asked = await sb.rpc<List<dynamic>>('chat_requests').catchError((Object _) => <dynamic>[]);
       final pref = {for (final p in prefs) p['other_id']: p};
       final last = <String, Json>{for (final r in rows) (r as Map)['peer'] as String: (r['msg'] as Map).cast<String, dynamic>()};
       final unread = <String, int>{for (final r in rows) (r as Map)['peer'] as String: (r['unread'] as num).toInt()};
@@ -115,13 +118,18 @@ class _InboxState extends State<Inbox> {
       ]..sort((a, b) => a.pinned != b.pinned
           ? (a.pinned ? -1 : 1)
           : (b.last['created_at'] as String).compareTo(a.last['created_at'] as String));
-      if (mounted) setState(() => chats = list);
+      if (mounted) {
+        setState(() {
+          requests = {for (final x in asked) x as String};
+          chats = list;
+        });
+      }
     });
     if (!ok && mounted && chats == null) setState(() => failed = true);
   }
 
   Future<void> open(Json peer) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatScreen(peer)));
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatScreen(peer, request: requests.contains(peer['id']))));
     await load();
   }
 
@@ -174,9 +182,12 @@ class _InboxState extends State<Inbox> {
 
   @override
   Widget build(BuildContext context) {
-    final list = chats?.where((c) => c.archived == archived && (c.peer['username'] as String).contains(filter)).toList();
+    final asking = chats?.where((c) => requests.contains(c.peer['id']) && !c.archived).length ?? 0;
+    final list = chats
+        ?.where((c) => c.archived == archived && requests.contains(c.peer['id']) == widget.requestsOnly && (c.peer['username'] as String).contains(filter))
+        .toList();
     return Scaffold(
-      appBar: AppBar(title: Text(archived ? 'المؤرشفة' : 'الرسائل', style: const TextStyle(fontWeight: FontWeight.w800)), actions: [
+      appBar: AppBar(title: Text(widget.requestsOnly ? 'طلبات المراسلة' : (archived ? 'المؤرشفة' : 'الرسائل'), style: const TextStyle(fontWeight: FontWeight.w800)), actions: widget.requestsOnly ? null : [
         IconButton(onPressed: () => setState(() => archived = !archived), icon: Icon(archived ? Icons.inbox : Icons.archive_outlined)),
         IconButton(onPressed: start, icon: const Icon(Icons.edit_square)),
       ]),
@@ -198,8 +209,18 @@ class _InboxState extends State<Inbox> {
                     ),
                   ),
                 ),
-                if (!archived && filter.isEmpty) const Notes(),
-                if (list.isEmpty) Empty(Icons.send_outlined, filter.isNotEmpty ? 'لا توجد نتائج' : (archived ? 'لا توجد محادثات مؤرشفة' : 'لا توجد رسائل'), action: filter.isEmpty && !archived ? 'ابدأ محادثة' : null, onAction: start),
+                if (!widget.requestsOnly && !archived && filter.isEmpty) const Notes(),
+                if (!widget.requestsOnly && !archived && filter.isEmpty && asking > 0)
+                  ListTile(
+                    leading: const CircleAvatar(child: Icon(Icons.mark_chat_unread_outlined)),
+                    title: Text('طلبات المراسلة ($asking)'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const Inbox(requestsOnly: true)));
+                      await load();
+                    },
+                  ),
+                if (list.isEmpty) Empty(Icons.send_outlined, filter.isNotEmpty ? 'لا توجد نتائج' : (archived ? 'لا توجد محادثات مؤرشفة' : 'لا توجد رسائل'), action: filter.isEmpty && !archived && !widget.requestsOnly ? 'ابدأ محادثة' : null, onAction: start),
                 for (final c in list)
                   ListTile(
                     key: ValueKey(c.peer['id']),
@@ -213,7 +234,7 @@ class _InboxState extends State<Inbox> {
                     subtitle: Text('${c.last['sender'] == myId ? 'أنت: ' : ''}${messagePreview(c.last)} · ${when(c.last['created_at'] as String)}',
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: c.unread > 0 ? FontWeight.w800 : null)),
                     trailing: c.unread > 0
-                        ? const CircleAvatar(radius: 5, backgroundColor: Color(0xFFF50263))
+                        ? Badge(label: Text('${c.unread}'), backgroundColor: const Color(0xFFF50263))
                         : IconButton(
                             onPressed: () async {
                               final shot = await openCamera(context);
@@ -238,8 +259,9 @@ const reactionChoices = ['❤️', '😂', '😮', '😢', '😡', '👍'];
 bool sameRow(Json a, Json b) => a.length == b.length && a.keys.every((k) => jsonEncode(a[k]) == jsonEncode(b[k]));
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen(this.peer, {super.key});
+  const ChatScreen(this.peer, {super.key, this.request = false});
   final Json peer;
+  final bool request;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -265,6 +287,22 @@ class _ChatScreenState extends State<ChatScreen> {
   String typed = '';
   bool pairReady = false, catching = false;
   int ticks = 0;
+  bool replied = false;
+  DateTime? seen;
+  bool get request => widget.request && !replied;
+
+  Future<void> loadSeen() async {
+    try {
+      final v = await sb.rpc<dynamic>('last_seen', params: {'other': peerId});
+      if (mounted) setState(() => seen = v == null ? null : DateTime.parse(v as String));
+    } catch (_) {}
+  }
+
+  String? get activity {
+    final t = seen;
+    if (t == null) return null;
+    return DateTime.now().difference(t.toLocal()).inMinutes < 2 ? 'نشط الآن' : 'آخر ظهور ${timeAgo(t.toIso8601String())}';
+  }
 
   String get peerId => widget.peer['id'] as String;
 
@@ -281,12 +319,14 @@ class _ChatScreenState extends State<ChatScreen> {
     // كل ثلاث ثوانٍ عند انقطاع القناة الفورية، وكل عشرين ثانية للاطمئنان
     poll = Timer.periodic(const Duration(seconds: 1), (_) {
       ticks++;
+      if (ticks % 60 == 0 && live.foreground) loadSeen();
       if (ticks % (live.online ? 20 : 3) == 0 && mounted && live.foreground && (ModalRoute.of(context)?.isCurrent ?? true)) catchUp();
     });
     scroll.addListener(() {
       if (scroll.position.pixels > scroll.position.maxScrollExtent - 300) loadOlder();
     });
     loadColor();
+    loadSeen();
     load();
   }
 
@@ -398,7 +438,10 @@ class _ChatScreenState extends State<ChatScreen> {
     if (mounted && messages != null && messages!.any((m) => m['id'] == id)) put(messages!.where((m) => m['id'] != id).toList());
   }
 
-  void markRead() => sb.rpc<void>('mark_read', params: {'other': peerId}).then((_) {}).catchError((Object _) {});
+  void markRead() {
+    if (request) return;
+    sb.rpc<void>('mark_read', params: {'other': peerId}).then((_) {}).catchError((Object _) {});
+  }
 
   PostgrestFilterBuilder<List<Json>> between() =>
       sb.from('messages').select().or('and(sender.eq.$myId,recipient.eq.$peerId),and(sender.eq.$peerId,recipient.eq.$myId)');
@@ -435,8 +478,8 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   /// النص والملصق يظهران فوراً ثم يُؤكَّدان
-  Future<bool> send({String kind = 'text', String body = '', File? file, bool once = false}) async {
-    final reply = replyTo?['id'] as String?;
+  Future<bool> send({String kind = 'text', String body = '', File? file, bool once = false, String? replyId}) async {
+    final reply = replyId ?? replyTo?['id'] as String?;
     final temp = 'tmp-${newId()}';
     if (file == null && messages != null) {
       put([
@@ -452,7 +495,18 @@ class _ChatScreenState extends State<ChatScreen> {
     final ok = await attempt(context, () async => row = await sendMessage(peerId, kind: kind, body: body, file: file, replyTo: reply, once: once));
     if (!mounted) return ok;
     setState(() => sending = false);
-    if (messages != null) put([if (row != null) row!, ...messages!.where((m) => m['id'] != temp && m['id'] != row?['id'])]);
+    if (messages != null) {
+      // الرسالة الفاشلة تبقى ليعيد المستخدم إرسالها
+      put([
+        if (row != null) row!,
+        for (final m in messages!)
+          if (m['id'] == temp) ...[if (!ok) {...m, 'failed': true}] else if (m['id'] != row?['id']) m,
+      ]);
+    }
+    if (ok && request) {
+      setState(() => replied = true);
+      markRead();
+    }
     return ok;
   }
 
@@ -460,7 +514,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final body = text.text.trim();
     if (body.isEmpty) return;
     text.clear();
-    if (!await send(body: body) && mounted) text.text = body;
+    await send(body: body);
   }
 
   Future<void> record() async {
@@ -548,6 +602,27 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!await attempt(context, () => sb.rpc<void>('react', params: {'msg': m['id'], 'emoji': next}))) await catchUp();
   }
 
+  Future<void> failedOptions(Json m) async {
+    final again = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: const Icon(Icons.refresh), title: const Text('إعادة الإرسال'), onTap: () => Navigator.pop(context, true)),
+          ListTile(leading: const Icon(Icons.delete_outline), title: const Text('حذف'), onTap: () => Navigator.pop(context, false)),
+        ]),
+      ),
+    );
+    if (again == null || !mounted) return;
+    put(messages!.where((x) => x['id'] != m['id']).toList());
+    if (again) await send(kind: m['kind'] as String, body: m['body'] as String, replyId: m['reply_to'] as String?);
+  }
+
+  Future<void> report(Json m) async {
+    final ok = await attempt(context, () => sb.from('reports').insert({'reporter': myId, 'user_id': m['sender'], 'reason': 'رسالة: ${messagePreview(m)}'.characters.take(200).toString()}));
+    if (ok && mounted) toast(context, 'وصل بلاغك');
+  }
+
   Future<void> options(Json m) async {
     if (m['pending'] == true) return;
     final mine = m['sender'] == myId;
@@ -566,6 +641,7 @@ class _ChatScreenState extends State<ChatScreen> {
           ListTile(leading: const Icon(Icons.checklist), title: const Text('تحديد رسائل'), onTap: () => Navigator.pop(context, 'select')),
           ListTile(leading: const Icon(Icons.visibility_off_outlined), title: const Text('حذف من عندي'), onTap: () => Navigator.pop(context, 'hide')),
           if (mine) ListTile(leading: const Icon(Icons.delete_outline, color: Colors.red), title: const Text('حذف عند الطرفين'), onTap: () => Navigator.pop(context, 'unsend')),
+          if (!mine) ListTile(leading: const Icon(Icons.flag_outlined), title: const Text('إبلاغ'), onTap: () => Navigator.pop(context, 'report')),
         ]),
       ),
     );
@@ -574,6 +650,8 @@ class _ChatScreenState extends State<ChatScreen> {
     switch (choice) {
       case 'reply':
         setState(() => replyTo = m);
+      case 'report':
+        await report(m);
       case 'copy':
         await Clipboard.setData(ClipboardData(text: m['body'] as String));
       case 'select':
@@ -703,7 +781,9 @@ class _ChatScreenState extends State<ChatScreen> {
     final reactions = reactionsOf(m).values.map((v) => '$v').toList();
     final line = GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: selected.isEmpty ? null : () => setState(() => selected.contains(id) ? selected.remove(id) : selected.add(id)),
+      onTap: m['failed'] == true
+          ? () => failedOptions(m)
+          : (selected.isEmpty ? null : () => setState(() => selected.contains(id) ? selected.remove(id) : selected.add(id))),
       onDoubleTap: () => react(m, '❤️'),
       onLongPress: () => options(m),
       child: Container(
@@ -746,8 +826,18 @@ class _ChatScreenState extends State<ChatScreen> {
     return Column(key: ValueKey(m['id']), children: [
       if (newDay) Padding(padding: const EdgeInsets.all(12), child: Text('${day.day}/${day.month}/${day.year}', style: const TextStyle(fontSize: 12, color: Colors.grey))),
       bubble(i),
-      if (i == 0 && m['sender'] == myId && m['read_at'] != null)
-        const Align(alignment: AlignmentDirectional.centerEnd, child: Padding(padding: EdgeInsets.symmetric(horizontal: 18), child: Text('شوهدت', style: TextStyle(fontSize: 11, color: Colors.grey)))),
+      if (m['sender'] == myId && (i == 0 || m['failed'] == true))
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Text(
+                m['failed'] == true
+                    ? 'لم تُرسل. اضغط عليها للإعادة'
+                    : (m['pending'] == true ? 'جارٍ الإرسال…' : (m['read_at'] != null ? 'شوهدت' : 'أُرسلت')),
+                style: TextStyle(fontSize: 11, color: m['failed'] == true ? Colors.red : Colors.grey)),
+          ),
+        ),
     ]);
   }
 
@@ -843,7 +933,9 @@ class _ChatScreenState extends State<ChatScreen> {
                         Text(widget.peer['username'] as String, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                         ValueListenableBuilder<bool>(
                           valueListenable: typing,
-                          builder: (_, on, __) => on ? Text('يكتب…', style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600)) : const SizedBox.shrink(),
+                          builder: (_, on, __) => on
+                              ? Text('يكتب…', style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600))
+                              : (activity == null ? const SizedBox.shrink() : Text(activity!, style: const TextStyle(fontSize: 12, color: Colors.grey))),
                         ),
                       ]),
                     ),
@@ -883,6 +975,28 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                     ),
             ),
+            if (request)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Column(children: [
+                  const Text('هذا طلب مراسلة. لن يعرف أنك قرأته حتى ترد.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    TextButton(
+                        onPressed: () async {
+                          if (!await confirm(context, 'حظر ${widget.peer['username']}؟', 'حظر') || !context.mounted) return;
+                          if (await attempt(context, () => sb.from('blocks').insert({'blocker': myId, 'blocked': peerId})) && context.mounted) Navigator.pop(context);
+                        },
+                        child: const Text('حظر', style: TextStyle(color: Colors.red))),
+                    TextButton(
+                        onPressed: () async {
+                          final ok = await attempt(context, () => sb.from('chat_prefs').upsert({'user_id': myId, 'other_id': peerId, 'cleared_at': DateTime.now().toUtc().toIso8601String()}, onConflict: 'user_id,other_id'));
+                          chatCache.remove(peerId);
+                          if (ok && context.mounted) Navigator.pop(context);
+                        },
+                        child: const Text('حذف الطلب')),
+                  ]),
+                ]),
+              ),
             if (sending) const LinearProgressIndicator(minHeight: 2),
             if (replyTo != null)
               ListTile(
