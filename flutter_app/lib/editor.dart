@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -8,6 +9,7 @@ import 'package:video_player/video_player.dart';
 import 'data.dart';
 import 'drafts.dart';
 import 'studio.dart';
+import 'looks.dart';
 import 'media.dart';
 import 'publishing.dart';
 
@@ -34,7 +36,12 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
   bool fill = true, busy = false;
   int hours = 24;
   String filter = '';
-  double bright = 0;
+  double strength = 100;
+  final adjust = <String, double>{};
+  int tool = 0;
+  String adjusting = 'b';
+  bool comparing = false;
+  Uint8List? poster;
   bool sound = true;
   RangeValues? cut;
   String audience = '';
@@ -54,7 +61,15 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
   int get jpeg => quality == 'saver' ? 80 : (quality == 'high' ? 95 : 90);
 
   double get ratio => chosen ?? (original ?? 4 / 5).clamp(widget.kind == 'post' ? .8 : .5, 1.91);
-  Json get frame => {'r': ratio, 'fit': fill ? 'cover' : 'contain', 'x': x, 'y': y, 'z': zoom, if (filter.isNotEmpty) 'f': filter, if (bright != 0) 'b': bright.round(), if (!sound) 'v': 0};
+  Json get frame => {'r': ratio, 'fit': fill ? 'cover' : 'contain', 'x': x, 'y': y, 'z': zoom, ...look, if (!sound) 'v': 0};
+
+  /// الفلتر والتعديلات فقط
+  Json get look => {
+        if (filter.isNotEmpty) 'f': filter,
+        if (filter.isNotEmpty && strength < 100) 'k': strength.round(),
+        for (final a in adjustments)
+          if ((adjust[a.$1] ?? 0).round() != 0) a.$1: adjust[a.$1]!.round(),
+      };
 
   int get length => player?.value.duration.inMilliseconds ?? 0;
   bool get trimmed => cut != null && (cut!.start > 100 || cut!.end < length - 100);
@@ -93,6 +108,9 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
   }
 
   Future<void> loadVideo() async {
+    const MethodChannel('qfy/thumb').invokeMethod<Uint8List>('get', widget.file.path).then((b) {
+      if (mounted && b != null) setState(() => poster = b);
+    }).catchError((Object _) {});
     final c = VideoPlayerController.file(widget.file);
     player = c;
     await attempt(context, () async {
@@ -146,7 +164,11 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
     audience = d['audience'] as String;
     ai = d['ai'] == true;
     filter = (d['filter'] as String?) ?? '';
-    bright = ((d['bright'] as num?) ?? 0).toDouble();
+    strength = ((d['strength'] as num?) ?? 100).toDouble();
+    final saved = d['adjust'] as Map?;
+    if (saved != null) adjust.addAll({for (final k in saved.keys) '$k': (saved[k] as num).toDouble()});
+    final old = ((d['bright'] as num?) ?? 0).toDouble();
+    if (saved == null && old != 0) adjust['b'] = old;
     sound = d['sound'] != false;
     final t = d['trim'] as List?;
     if (t != null) cut = RangeValues((t[0] as num).toDouble(), (t[1] as num).toDouble());
@@ -176,7 +198,8 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
         'audience': audience,
         'ai': ai,
         'filter': filter,
-        'bright': bright,
+        'strength': strength,
+        'adjust': adjust,
         'sound': sound,
         'trim': cut == null ? null : [cut!.start, cut!.end],
         'prefs': prefs,
@@ -260,7 +283,10 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
 
   /// الصورة تُحفظ بشكلها المعدّل
   Future<File> render() async {
-    setState(() => selected = null);
+    setState(() {
+      selected = null;
+      comparing = false;
+    });
     await WidgetsBinding.instance.endOfFrame;
     final box = boundary.currentContext!.findRenderObject() as RenderRepaintBoundary;
     final image = await box.toImage(pixelRatio: renderWidth / box.size.width);
@@ -269,6 +295,18 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
     final out = File('${Directory.systemTemp.path}/${newId()}.png');
     await out.writeAsBytes(data!.buffer.asUint8List());
     return toJpeg(out, jpeg);
+  }
+
+  /// الصور الإضافية تأخذ نفس المظهر
+  Future<List<File>> styledExtras() async {
+    if (widget.video || look.isEmpty) return extras;
+    final out = <File>[];
+    for (final f in extras) {
+      final png = File('${Directory.systemTemp.path}/${newId()}.png');
+      await png.writeAsBytes(await bakeLook(await f.readAsBytes(), look, renderWidth));
+      out.add(await toJpeg(png, jpeg));
+    }
+    return out;
   }
 
   Future<void> send() async {
@@ -297,7 +335,7 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
         frame: widget.video ? frame : {'r': ratio},
         hours: hours,
         audience: audience.startsWith('list:') ? 'list' : audience,
-        extras: extras,
+        extras: await styledExtras(),
         cover: widget.video ? cover : null,
         extra: widget.kind == 'story'
             ? {if (audience.startsWith('list:')) 'list_id': audience.substring(5), if (ai) 'ai_label': true}
@@ -345,10 +383,10 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
               }),
               child: widget.video
                   ? (c != null && c.value.isInitialized
-                      ? Framed(frame, fit: BoxFit.cover, size: c.value.size, child: VideoPlayer(c))
+                      ? Framed(comparing ? ({...frame}..removeWhere((k, _) => const ['f', 'k', 'b', 'c', 's', 'w', 'g'].contains(k))) : frame, fit: BoxFit.cover, size: c.value.size, child: VideoPlayer(c))
                       : const Center(child: CircularProgressIndicator()))
                   : toned(
-                      {'f': filter, 'b': bright},
+                      comparing ? const {} : look,
                       ClipRect(
                         child: Transform.scale(
                           scale: zoom,
@@ -372,6 +410,154 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
     );
   }
 
+  /// شريط الأدوات
+  Widget toolDock() {
+    final scheme = Theme.of(context).colorScheme;
+    const tools = [(Icons.wb_incandescent_outlined, 'إضاءة'), (Icons.palette_outlined, 'ألوان'), (Icons.tune, 'ضبط'), (Icons.crop, 'قياس'), (Icons.layers_outlined, 'إضافة')];
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(16)),
+      child: Row(children: [
+        for (var i = 0; i < tools.length; i++)
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() {
+                tool = i;
+                selected = null;
+              }),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                decoration: BoxDecoration(color: tool == i && selected == null ? scheme.primary : Colors.transparent, borderRadius: BorderRadius.circular(12)),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(tools[i].$1, size: 20, color: tool == i && selected == null ? scheme.onPrimary : scheme.onSurface),
+                  Text(tools[i].$2, style: TextStyle(fontSize: 11, color: tool == i && selected == null ? scheme.onPrimary : scheme.onSurface)),
+                ]),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  Widget toolPanel() => AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        alignment: Alignment.topCenter,
+        child: selected != null
+            ? itemTools()
+            : switch (tool) {
+                0 => lookStrip(lightLooks),
+                1 => lookStrip(colorLooks),
+                2 => adjustTools(),
+                3 => Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
+                    for (final r in [(null, 'تلقائي'), (1.0, '1:1'), (4 / 5, '4:5'), (9 / 16, '9:16'), (16 / 9, '16:9')])
+                      ChoiceChip(label: Text(r.$2), selected: chosen == r.$1, onSelected: (_) => setState(() => chosen = r.$1)),
+                    ActionChip(avatar: const Icon(Icons.fit_screen, size: 18), label: Text(fill ? 'احتواء' : 'ملء'), onPressed: () => setState(() => fill = !fill)),
+                  ]),
+                _ => Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    FilledButton.tonalIcon(onPressed: addText, icon: const Icon(Icons.text_fields), label: const Text('كتابة')),
+                    const SizedBox(width: 12),
+                    FilledButton.tonalIcon(onPressed: addSticker, icon: const Icon(Icons.emoji_emotions_outlined), label: const Text('ملصق')),
+                  ]),
+              },
+      );
+
+  Widget thumb(Map<String, dynamic> frame) {
+    final image = widget.video
+        ? (poster == null
+            ? const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFE8C7A8), Color(0xFF5B6F8F)])))
+            : Image.memory(poster!, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: 180))
+        : Image.file(widget.file, fit: BoxFit.cover, cacheWidth: 180);
+    return ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: 62, height: 78, child: toned(frame, SizedBox.expand(child: image))));
+  }
+
+  /// معاينة حية لكل مظهر، مع قوة المظهر المختار
+  Widget lookStrip(List<(String, String)> looks) {
+    final scheme = Theme.of(context).colorScheme;
+    final items = [if (looks.first.$1.isNotEmpty) ('', 'أصلي'), ...looks];
+    return Column(children: [
+      SizedBox(
+        height: 104,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: items.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          itemBuilder: (_, i) {
+            final on = filter == items[i].$1;
+            return GestureDetector(
+              onTap: () => setState(() {
+                if (filter != items[i].$1) strength = 100;
+                filter = items[i].$1;
+              }),
+              child: Column(children: [
+                Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(13), border: Border.all(width: 2, color: on ? scheme.primary : Colors.transparent)),
+                  child: thumb(items[i].$1.isEmpty ? const {} : {'f': items[i].$1}),
+                ),
+                const SizedBox(height: 2),
+                Text(items[i].$2, style: TextStyle(fontSize: 11, fontWeight: on ? FontWeight.w700 : FontWeight.w400, color: on ? scheme.primary : scheme.onSurface)),
+              ]),
+            );
+          },
+        ),
+      ),
+      if (filter.isNotEmpty && looks.any((l) => l.$1 == filter))
+        Row(children: [
+          const Text('القوة', style: TextStyle(fontSize: 12)),
+          Expanded(child: Slider(max: 100, value: strength, onChanged: (v) => setState(() => strength = v))),
+          SizedBox(width: 34, child: Text('${strength.round()}', textAlign: TextAlign.end)),
+        ]),
+    ]);
+  }
+
+  Widget adjustTools() {
+    final now = adjustments.firstWhere((a) => a.$1 == adjusting);
+    final value = adjust[adjusting] ?? 0;
+    return Column(children: [
+      Wrap(alignment: WrapAlignment.center, spacing: 6, children: [
+        for (final a in adjustments)
+          ChoiceChip(
+              avatar: Icon(a.$3, size: 16),
+              label: Text((adjust[a.$1] ?? 0).round() == 0 ? a.$2 : '${a.$2} ${adjust[a.$1]!.round()}'),
+              selected: adjusting == a.$1,
+              onSelected: (_) => setState(() => adjusting = a.$1)),
+      ]),
+      Row(children: [
+        Expanded(child: Slider(min: now.$4.toDouble(), max: now.$5.toDouble(), value: value, onChanged: (v) => setState(() => adjust[adjusting] = v))),
+        IconButton(tooltip: 'تصفير', icon: const Icon(Icons.restart_alt), onPressed: () => setState(() => adjust.remove(adjusting))),
+      ]),
+    ]);
+  }
+
+  /// حجم ولون العنصر المحدد
+  Widget itemTools() => Column(children: [
+        Row(children: [
+          Expanded(
+            child: Slider(
+                min: .04,
+                max: .4,
+                value: (overlays[selected!]['s'] as double).clamp(.04, .4),
+                onChanged: (v) => setState(() => overlays[selected!]['s'] = v)),
+          ),
+          IconButton(
+              onPressed: () => setState(() {
+                    overlays.removeAt(selected!);
+                    selected = null;
+                  }),
+              icon: const Icon(Icons.delete_outline)),
+          IconButton(tooltip: 'تم', onPressed: () => setState(() => selected = null), icon: const Icon(Icons.check)),
+        ]),
+        Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
+          for (final h in const ['#ffffff', '#000000', '#ff2d55', '#ffcc00', '#34c759', '#0a5bff', '#35c8ff', '#af52de'])
+            GestureDetector(
+              onTap: () => setState(() => overlays[selected!]['c'] = h),
+              child: CircleAvatar(radius: 14, backgroundColor: Colors.grey, child: CircleAvatar(radius: 12, backgroundColor: colorOf(h))),
+            ),
+        ]),
+      ]);
+
   @override
   Widget build(BuildContext context) => PopScope(
         canPop: sent,
@@ -393,49 +579,28 @@ class _EditorState extends State<Editor> with WidgetsBindingObserver {
                     }),TextButton(onPressed: busy || prefs == null ? null : send, child: Text(busy ? 'جارٍ النشر…' : (publishAt == null ? 'نشر' : 'جدولة')))]),
         body: ListView(padding: const EdgeInsets.all(12), children: [
           if (busy) const LinearProgressIndicator(),
-          SizedBox(height: MediaQuery.of(context).size.height * .5, child: Center(child: stage())),
-          const SizedBox(height: 8),
-          Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-            TextButton.icon(onPressed: addText, icon: const Icon(Icons.text_fields), label: const Text('كتابة')),
-            TextButton.icon(onPressed: addSticker, icon: const Icon(Icons.emoji_emotions_outlined), label: const Text('ملصق')),
-            TextButton.icon(
-                onPressed: () => setState(() => fill = !fill), icon: const Icon(Icons.fit_screen), label: Text(fill ? 'احتواء' : 'ملء')),
-          ]),
-          if (selected != null) ...[
-            Row(children: [
-              Expanded(
-                child: Slider(
-                    min: .04,
-                    max: .4,
-                    value: (overlays[selected!]['s'] as double).clamp(.04, .4),
-                    onChanged: (v) => setState(() => overlays[selected!]['s'] = v)),
-              ),
-              IconButton(
-                  onPressed: () => setState(() {
-                        overlays.removeAt(selected!);
-                        selected = null;
-                      }),
-                  icon: const Icon(Icons.delete_outline)),
-            ]),
-            Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
-              for (final h in const ['#ffffff', '#000000', '#ff2d55', '#ffcc00', '#34c759', '#0a5bff', '#35c8ff', '#af52de'])
-                GestureDetector(
-                  onTap: () => setState(() => overlays[selected!]['c'] = h),
-                  child: CircleAvatar(radius: 14, backgroundColor: Colors.grey, child: CircleAvatar(radius: 12, backgroundColor: colorOf(h))),
+          SizedBox(
+            height: MediaQuery.of(context).size.height * .46,
+            child: Stack(children: [
+              Center(child: stage()),
+              if (look.isNotEmpty)
+                Positioned(
+                  bottom: 8,
+                  left: 8,
+                  child: Listener(
+                    onPointerDown: (_) => setState(() => comparing = true),
+                    onPointerUp: (_) => setState(() => comparing = false),
+                    onPointerCancel: (_) => setState(() => comparing = false),
+                    child: const CircleAvatar(backgroundColor: Colors.black54, child: Icon(Icons.compare, color: Colors.white)),
+                  ),
                 ),
             ]),
-          ] else
-            Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
-              for (final r in [(null, 'تلقائي'), (1.0, '1:1'), (4 / 5, '4:5'), (9 / 16, '9:16'), (16 / 9, '16:9')])
-                ChoiceChip(label: Text(r.$2), selected: chosen == r.$1, onSelected: (_) => setState(() => chosen = r.$1)),
-            ]),
-          Wrap(alignment: WrapAlignment.center, spacing: 6, children: [
-            for (final n in filterNames) ChoiceChip(label: Text(n.$2), selected: filter == n.$1, onSelected: (_) => setState(() => filter = n.$1)),
-          ]),
-          Row(children: [
-            const Icon(Icons.brightness_6_outlined),
-            Expanded(child: Slider(min: -60, max: 60, value: bright, onChanged: (v) => setState(() => bright = v))),
-          ]),
+          ),
+          const SizedBox(height: 8),
+          toolDock(),
+          const SizedBox(height: 6),
+          toolPanel(),
+          const SizedBox(height: 10),
           if (widget.video) ...[
             if (cut != null && length > 1000) ...[
               Text('قص الفيديو: من ${clock(cut!.start)} إلى ${clock(cut!.end)}', textAlign: TextAlign.center),

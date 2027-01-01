@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'data.dart';
+import 'looks.dart';
 import 'prefs.dart';
 
 /// كتم الصوت مشترك بين كل المقاطع
@@ -390,25 +391,6 @@ class Framed extends StatelessWidget {
       ),
     );
   }
-}
-
-const filterNames = [('', 'أصلي'), ('vivid', 'زاهي'), ('warm', 'دافئ'), ('cool', 'بارد'), ('mono', 'أبيض وأسود')];
-
-/// الفلتر (f) والسطوع (b من -60 إلى 60)
-Widget toned(Map<dynamic, dynamic> frame, Widget child) {
-  final name = frame['f'], b = _num(frame['b'], 0).clamp(-60.0, 60.0);
-  if ((name == null || name == '') && b == 0) return child;
-  final m = switch (name) {
-    'vivid' => <double>[1.3, -.22, -.03, 0, 0, -.08, 1.15, -.03, 0, 0, -.08, -.22, 1.34, 0, 0],
-    'warm' => <double>[1.12, 0, 0, 0, 8, 0, 1.02, 0, 0, 2, 0, 0, .86, 0, 0],
-    'cool' => <double>[.9, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 1.14, 0, 8],
-    'mono' => <double>[.2126, .7152, .0722, 0, 0, .2126, .7152, .0722, 0, 0, .2126, .7152, .0722, 0, 0],
-    _ => <double>[1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0],
-  };
-  for (final i in const [4, 9, 14]) {
-    m[i] += b;
-  }
-  return ColorFiltered(colorFilter: ColorFilter.matrix([...m, 0, 0, 0, 1, 0]), child: child);
 }
 
 Color colorOf(Object? hex) {
