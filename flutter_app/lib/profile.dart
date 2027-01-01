@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -9,6 +11,7 @@ import 'media.dart';
 import 'settings.dart';
 import 'social.dart';
 import 'stories.dart';
+import 'theme.dart';
 import 'widgets.dart';
 
 void openPost(BuildContext context, Json p) => Navigator.of(context).push(MaterialPageRoute<void>(
@@ -19,19 +22,20 @@ void openPost(BuildContext context, Json p) => Navigator.of(context).push(Materi
     ));
 
 class PostGrid extends StatelessWidget {
-  const PostGrid(this.posts, {super.key});
+  const PostGrid(this.posts, {super.key, this.radius = 0});
   final List<Json> posts;
+  final double radius;
 
   @override
   Widget build(BuildContext context) => SliverGrid.builder(
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 2, crossAxisSpacing: 2),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: radius > 0 ? 4 : 2, crossAxisSpacing: radius > 0 ? 4 : 2),
         itemCount: posts.length,
         itemBuilder: (context, i) {
           final p = posts[i];
           return GestureDetector(
             key: ValueKey(p['id']),
             onTap: () => openPost(context, p),
-            child: PostThumb(p),
+            child: radius > 0 ? ClipRRect(borderRadius: BorderRadius.circular(radius), child: PostThumb(p)) : PostThumb(p),
           );
         },
       );
@@ -194,13 +198,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     following_ = false;
   }
 
-  Widget count(int n, String label, [VoidCallback? onTap]) => Expanded(
-        child: InkWell(
-          onTap: onTap,
-          child: Column(children: [Text('$n', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)), Text(label)]),
-        ),
-      );
-
   Future<void> open(Widget screen) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
     if (mounted) await load();
@@ -264,75 +261,202 @@ class _ProfileScreenState extends State<ProfileScreen> {
           return false;
         },
         child: RefreshIndicator(
-        onRefresh: load,
-        child: CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Row(children: [Avatar(p, size: 84), count(total, 'منشور'), count(followers, 'متابِع', locked ? null : () => open(People(widget.userId, followers: true))), count(following, 'يتابع', locked ? null : () => open(People(widget.userId, followers: false)))]),
-                const SizedBox(height: 10),
-                Text(p['name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
-                if ((p['bio'] as String).isNotEmpty) Text(p['bio'] as String),
-                if ((p['link'] as String).isNotEmpty)
-                  InkWell(
-                    onTap: () {
-                      Clipboard.setData(ClipboardData(text: p['link'] as String));
-                      toast(context, 'نُسخ الرابط');
-                    },
-                    child: Text(p['link'] as String, textDirection: TextDirection.ltr, textAlign: TextAlign.right, style: const TextStyle(color: Color(0xFFF50263))),
-                  ),
-                const SizedBox(height: 10),
-                if (mine)
-                  Row(children: [
-                    Expanded(child: FilledButton.tonal(onPressed: () => open(EditProfile(p)), child: const Text('تعديل الملف'))),
-                    const SizedBox(width: 8),
-                    Expanded(child: FilledButton.tonal(onPressed: () => open(Settings(p)), child: const Text('الخصوصية والأمان'))),
-                  ]),
-                if (!mine)
-                  Row(children: [
-                    Expanded(child: FilledButton(onPressed: follow, child: Text(state == 'active' ? 'إلغاء المتابعة' : state == 'pending' ? 'إلغاء الطلب' : 'متابعة'))),
-                    const SizedBox(width: 8),
-                    Expanded(child: OutlinedButton(onPressed: () => openChat(context, p), child: const Text('رسالة'))),
-                  ]),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(onPressed: () => shareProfile(context, p), icon: const Icon(Icons.ios_share, size: 18), label: const Text('مشاركة الملف')),
-                if (mine && requests > 0)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Badge(label: Text('$requests'), child: const Icon(Icons.person_add_alt)),
-                    title: const Text('طلبات المتابعة'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => open(const FollowRequests()),
-                  ),
-                const SizedBox(height: 8),
-                if (!locked && schema3) Highlights(widget.userId, version: revision),
-                SegmentedButton<int>(
-                  showSelectedIcon: false,
-                  segments: [
-                    const ButtonSegment(value: 0, icon: Icon(Icons.grid_on), tooltip: 'المنشورات'),
-                    const ButtonSegment(value: 1, icon: Icon(Icons.smart_display_outlined), tooltip: 'المقاطع'),
-                    const ButtonSegment(value: 2, icon: Icon(Icons.repeat), tooltip: 'المعاد نشرها'),
-                    const ButtonSegment(value: 4, icon: Icon(Icons.alternate_email), tooltip: 'الإشارات'),
-                    if (mine) const ButtonSegment(value: 3, icon: Icon(Icons.bookmark_border), tooltip: 'المحفوظات'),
-                  ],
-                  selected: {section},
-                  onSelectionChanged: (v) {
-                    setState(() => section = v.first);
-                    if (section >= 2) loadMarked();
-                  },
-                ),
-                if (locked) const Empty(Icons.lock_outline, 'هذا الحساب خاص', hint: 'تابعه لترى منشوراته'),
-              ]),
+          onRefresh: load,
+          child: CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
+            SliverToBoxAdapter(child: header(p, locked)),
+            if (!locked) SliverPersistentHeader(pinned: true, delegate: _Tabs(tabs, section, pick)),
+            if (locked) const SliverToBoxAdapter(child: Empty(Icons.lock_outline, 'هذا الحساب خاص', hint: 'تابعه لترى منشوراته')),
+            if (!locked && shown.isEmpty)
+              SliverToBoxAdapter(child: Empty(const [Icons.grid_on, Icons.smart_display_outlined, Icons.repeat, Icons.bookmark_border, Icons.alternate_email][section], nothing[section])),
+            SliverPadding(padding: const EdgeInsets.fromLTRB(8, 6, 8, 24), sliver: PostGrid(shown, radius: 12)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  List<(int, IconData, String)> get tabs => [
+        (0, Icons.grid_on_rounded, 'المنشورات'),
+        (1, Icons.smart_display_outlined, 'المقاطع'),
+        (2, Icons.repeat_rounded, 'المعاد نشرها'),
+        (4, Icons.alternate_email, 'الإشارات'),
+        if (mine) (3, Icons.bookmark_border_rounded, 'المحفوظات'),
+      ];
+
+  void pick(int v) {
+    setState(() => section = v);
+    if (v >= 2) loadMarked();
+  }
+
+  /// غلاف من صورة صاحب الحساب نفسها، مموّهة بلون الهوية
+  Widget cover(Json p) {
+    final path = (p['avatar'] ?? '') as String;
+    final letter = ((p['username'] ?? '?') as String).characters.firstOrNull?.toUpperCase() ?? '?';
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(28),
+      child: SizedBox(
+        height: 148,
+        width: double.infinity,
+        child: Stack(fit: StackFit.expand, children: [
+          const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [pink, Color(0xFF5A0B33), ink]))),
+          if (path.isEmpty)
+            Align(alignment: AlignmentDirectional.centerEnd, child: Text(letter, style: TextStyle(fontSize: 150, height: 1, fontWeight: FontWeight.w700, color: Colors.white.withAlpha(28))))
+          else ...[
+            ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22, tileMode: TileMode.mirror),
+              child: CachedNetworkImage(imageUrl: avatarUrl(path), fit: BoxFit.cover, memCacheWidth: 300),
             ),
-          ),
-          if (!locked && shown.isEmpty)
-            SliverToBoxAdapter(child: Empty(const [Icons.grid_on, Icons.smart_display_outlined, Icons.repeat, Icons.bookmark_border, Icons.alternate_email][section], nothing[section])),
-          PostGrid(shown),
+            DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [pink.withAlpha(70), ink.withAlpha(150)]))),
+          ],
         ]),
       ),
-      ),
+    );
+  }
+
+  Widget stat(int n, String label, [VoidCallback? onTap]) => Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Column(children: [
+              Text('$n', style: const TextStyle(fontSize: 20, height: 1.2, fontWeight: FontWeight.w700)),
+              Text(label, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            ]),
+          ),
+        ),
+      );
+
+  Widget header(Json p, bool locked) {
+    final scheme = Theme.of(context).colorScheme;
+    final name = p['name'] as String, bio = p['bio'] as String, link = p['link'] as String;
+    const pill = StadiumBorder();
+    final filled = FilledButton.styleFrom(shape: pill, minimumSize: const Size.fromHeight(44));
+    final soft = FilledButton.styleFrom(shape: pill, minimumSize: const Size.fromHeight(44), backgroundColor: scheme.surfaceContainerHighest, foregroundColor: scheme.onSurface);
+    final divider = SizedBox(height: 30, child: VerticalDivider(width: 1, color: scheme.outlineVariant));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(
+          height: 202,
+          child: Stack(alignment: Alignment.bottomCenter, children: [
+            Positioned(top: 0, left: 0, right: 0, child: cover(p)),
+            Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(color: scheme.surface, borderRadius: BorderRadius.circular(42)),
+              child: Avatar(p, size: 100),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 10),
+        if (name.isNotEmpty) Text(name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, height: 1.3, fontWeight: FontWeight.w700)),
+        if (bio.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 0), child: Text(bio, textAlign: TextAlign.center, style: const TextStyle(height: 1.5))),
+        if (link.isNotEmpty)
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: ActionChip(
+                shape: pill,
+                avatar: const Icon(Icons.link_rounded, size: 18, color: pink),
+                label: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 220), child: Text(link, textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: pink))),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: link));
+                  toast(context, 'نُسخ الرابط');
+                },
+              ),
+            ),
+          ),
+        const SizedBox(height: 12),
+        Container(
+          decoration: BoxDecoration(color: scheme.surfaceContainerHighest.withAlpha(150), borderRadius: BorderRadius.circular(20)),
+          child: Row(children: [
+            stat(total, 'منشور'),
+            divider,
+            stat(followers, 'متابِع', locked ? null : () => open(People(widget.userId, followers: true))),
+            divider,
+            stat(following, 'يتابع', locked ? null : () => open(People(widget.userId, followers: false))),
+          ]),
+        ),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(
+            child: mine
+                ? FilledButton(style: filled, onPressed: () => open(EditProfile(p)), child: const Text('تعديل الملف'))
+                : FilledButton(style: state == null ? filled : soft, onPressed: follow, child: Text(state == 'active' ? 'إلغاء المتابعة' : state == 'pending' ? 'إلغاء الطلب' : 'متابعة')),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: mine
+                ? FilledButton(style: soft, onPressed: () => open(Settings(p)), child: const Text('الخصوصية والأمان', maxLines: 1, overflow: TextOverflow.ellipsis))
+                : FilledButton(style: soft, onPressed: () => openChat(context, p), child: const Text('رسالة')),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filledTonal(
+              tooltip: 'مشاركة الملف',
+              style: IconButton.styleFrom(backgroundColor: scheme.surfaceContainerHighest, foregroundColor: scheme.onSurface, fixedSize: const Size(44, 44)),
+              onPressed: () => shareProfile(context, p),
+              icon: const Icon(Icons.ios_share, size: 20)),
+        ]),
+        if (mine && requests > 0)
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            leading: Badge(label: Text('$requests'), child: const Icon(Icons.person_add_alt)),
+            title: const Text('طلبات المتابعة'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => open(const FollowRequests()),
+          ),
+        const SizedBox(height: 8),
+        if (!locked && schema3) Highlights(widget.userId, version: revision),
+      ]),
     );
   }
 }
 
+/// تبويبات تبقى مثبتة أعلى الشبكة، بمؤشر ينزلق
+class _Tabs extends SliverPersistentHeaderDelegate {
+  _Tabs(this.tabs, this.current, this.pick);
+  final List<(int, IconData, String)> tabs;
+  final int current;
+  final ValueChanged<int> pick;
+
+  @override
+  double get minExtent => 50;
+  @override
+  double get maxExtent => 50;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    final scheme = Theme.of(context).colorScheme;
+    final at = tabs.indexWhere((t) => t.$1 == current);
+    return ColoredBox(
+      color: scheme.surface,
+      child: Stack(fit: StackFit.expand, children: [
+        Row(children: [
+          for (final t in tabs)
+            Expanded(
+              child: Semantics(
+                selected: t.$1 == current,
+                button: true,
+                child: Tooltip(
+                  message: t.$3,
+                  child: InkWell(onTap: () => pick(t.$1), child: SizedBox(height: 50, child: Icon(t.$2, color: t.$1 == current ? scheme.primary : scheme.onSurfaceVariant))),
+                ),
+              ),
+            ),
+        ]),
+        AnimatedAlign(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: AlignmentDirectional(tabs.length < 2 ? 0 : -1 + 2 * at / (tabs.length - 1), 1),
+          child: FractionallySizedBox(
+            widthFactor: 1 / tabs.length,
+            child: Center(heightFactor: 1, child: Container(width: 28, height: 3, decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(2)))),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  @override
+  bool shouldRebuild(_Tabs old) => old.current != current || old.tabs.length != tabs.length;
+}
